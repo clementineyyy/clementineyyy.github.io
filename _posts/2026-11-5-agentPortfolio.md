@@ -9,6 +9,7 @@ citation: true
 giscus_comments: true
 toc: 
   sidebar: left
+published: false  # 暂时不公开
 # thumbnail: assets/img/9.jpg   # 需要展示在文章列表中的缩略图
 ---
 

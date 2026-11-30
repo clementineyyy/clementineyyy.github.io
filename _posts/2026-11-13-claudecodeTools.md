@@ -48,6 +48,11 @@ toc:
 #### Anthropic tool runner (SDK)
 使用[tool runner](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-runner)~~不再需要手写循环：调用API、检查stop_reason、执行工具调用、append追加工具调用结果、重复~~。tool runner将每个工具定义为一个函数，把消息传给client.beta.messages.tool_runner() (client就是LLM API)，在循环结束后把最终消息返回给客户端。错误处理、结果格式化、上下文消息管理都由tool runner来处理
 
+#### Web搜索工具
+* 来源：直接作为内置工具导入和注册，~~而不是通过MCP导入的~~
+* 在工具搜索延迟加载中被标记为shouldDefer：首个turn不完整发出，需通过ToolSearchTool发现后才完整出现
+* 具体搜索执行由Anthropic原生Web Search API实现：源码不实现搜索引擎的爬取、索引、排名等底层逻辑
+
 
 ### 2. Anthropic模式工具
 对于常见操作&标准的桌面操作，比如管理剪贴板信息、执行shell命令、编辑文件、控制机器或浏览器等，Anthropic提供了工具定义，但仍由客户端来执行工具
@@ -154,7 +159,7 @@ hasPermissionsToUseTool：运行时权限检查，基于tool名称、输入内�
 claude code的解决方案：合成一个假的工具结果塞回去，内容写“这个工具因为XX错误没执行”。yieldMissingToolResultBlocks函数标明类型是tool_result、内容是错误消息、附上对应的工具调用ID让API能配对上，让模型知道上个工具失败了，从而做出合理的下一步决策
 
 ## 模型输出被截断了，怎么让用户根本感觉不到
-模型每一次返回都有个最大token数限制：Claude Code常规默认是32k，但在某些灰度场景下会被压到8k以控费，一旦模型一口气想吐12k的内容，到8k就被强行截断，剩下的4k没出来，这种状态在API协议里叫“输出token上限错误”。一个简单的实现是直接弹个错误框“输出过长了，请重试”；或者更糟，干脆忽略截断，让你看到一段戛然而止的回答；claude code的处理办法如下：
+模型每一次返回都有个最大token数限制：Claude Code常规默认是32k，但在某些灰度场景下会被压到8k以控费，一旦模型一口气想吐12k的内容，到8k就被强行截断，剩下的4k没出来，这种状态在API协议里叫“输出token上限错误”。~~一个简单的实现是直接弹个错误框“输出过长了，请重试”；或者更糟，干脆忽略截断，让你看到一段戛然而止的回答~~；claude code的处理办法如下：
 
 step1. 静默升档：模型第一次触发8k截断时，主循环不报错，悄悄把上限调到64k然后重试这一轮，用户完全感知不到出过错，只是觉得这次模型答得稍微慢了点
 
@@ -166,8 +171,8 @@ step2. 在下一轮消息里轻轻推nudge一把，让模型自己续写：对�
 * 可以在系统提示词和用户提示词中让模型使用并行工具调用，以提升效率
 * 也可以[设置tool_choice对象中的disable_parallel_tool_use字段](https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use#disable-parallel-tool-use)
 * 每个工具都有一个isConcurrencySafe(input)方法，默认返回false，表示是否允许并行字段。在运行时传入本次工具调用的input来动态判断，据此将同一次模型请求中的工具分批次地分别放入并发分组和串行分组：
-  * 相邻的并发安全工具合并成一批batch并发执行，一旦遇到非并发安全工具或中间断开，就新建一个batch；而且并发批次内的工具执行后对会话上下文的修改contextModifier不会立即生效，而是等整个并发批次全部结束后再按顺序应用，这样并发工具之间不会互相干扰上下文；并发可以减少等待时间 (比如同时读多个文件、同时grep/glob)
-  * 非并发安全工具每个独占一个batch串行执行 (每个工具必须等上一个完成，一个工具就是一个batch)；避免竞态条件和上下文污染 (比如一个工具改写了文件，另一个工具紧接着读同一个文件，必须按顺序)
+  * <mark>相邻的并发安全工具合并成一批batch并发执行，一旦遇到非并发安全工具或中间断开，就新建一个batch</mark>；而且并发批次内的工具执行后对会话上下文的修改contextModifier不会立即生效，而是等整个并发批次全部结束后再按顺序应用，这样并发工具之间不会互相干扰上下文；并发可以减少等待时间 (比如同时读多个文件、同时grep/glob)
+  * <mark>非并发安全工具每个独占一个batch串行执行 (每个工具必须等上一个完成，一个工具就是一个batch)</mark>；避免竞态条件和上下文污染 (比如一个工具改写了文件，另一个工具紧接着读同一个文件，必须按顺序)
   * 批次batch之间也是串行顺序处理的
 
 如果在并行工具调用时，前置工具调用未完成，可以返回is_error字段为true，并用自然语言说明，Claude可以在下一轮中重新解决工具调用问题。为了减少有依赖关系的工具调用一起出现，可以在系统提示词中加入“Only batch tool calls that are independent of each other.”
@@ -214,17 +219,15 @@ step4. 程序从暂停的地方开始继续执行、处理结果；后续也可�
 
 step5. code execution代码执行过程结束，Claude提供最终回复
 
-# MCP扩展
-
 
 # Skills
-每个skill是一个文件夹，里面放一个SKILL.md，文件开头有一段frontmatter (用两条横线包起来的元信息，里面有名字name和一句话描述description)；skill可以放在claude code内置目录、~/.claude/skills/用户目录 (用户级skill)、项目仓库.claude/skills/ (项目级skill)、插件、MCP远程服务器动态提供
+每个skill是一个文件夹，里面放一个SKILL.md文件，文件开头有一段frontmatter (用两条横线包起来的元信息，里面有名字name和一句话描述description)；skill可以放在claude code内置目录、~/.claude/skills/用户目录 (用户级skill)、项目仓库.claude/skills/ (项目级skill)、插件、MCP远程服务器动态提供
 
 ## 渐进式披露
-
-step1. <mark>启动时只加载所有skill的名字和一句话描述，拼成清单、常驻上下文</mark>，~~正文一个字都不读~~：跟着系统提醒system-reminder一起送进上下文：
-* 单条skill结果限制：单条描述的硬上限是250个字符，超了直接截断
-* 整份skill清单结果限制：规定整份skill清单的预算只有上下文窗口的1%，超了直接截断；如果用户的skill实在太多、依然装不下，就使用降级方案：先尝试全量描述，超预算就按剩余空间把每条描述等比截短；再不行就走最极端的路线，第三方skill只留名字，描述全砍；但是官方内置skill的描述永远不被等比缩短/截断
+step1. <mark>启动时只加载所有skill的名字和一句话描述，拼成清单、常驻上下文</mark>，~~正文一个字都不读~~，跟着系统提醒system-reminder一起送进上下文；Promise.all并行扫描所有技能目录，结果缓存：
+* 上下文工程：
+  * 单条skill结果限制：单条描述的硬上限是250个字符，超了直接截断
+  * 整份skill清单结果限制：规定整份skill清单的预算只有上下文窗口的1%，超了直接截断；如果用户的skill实在太多、依然装不下，就使用降级方案：先尝试全量描述，超预算就按剩余空间把每条描述等比截短；再不行就走最极端的路线，第三方skill只留名字，描述全砍；但是官方内置skill的描述永远不被等比缩短/截断
 * <mark>LLM怎么知道调用哪个skill：这里是skills在调用前唯一被LLM看到的地方，只是相信模型自己能看懂然后自觉调用</mark>，~~不需要任何检索~~；模型有时候会想起来但懒得用，看到匹配的skill，却自己顺手把活干了，所以在SkillTool的工具说明里规定只要有skill跟用户请求匹配上，调用它就是一票否决级的硬性要求，必须先调skill再说别的，绝不允许嘴上提到skill却不真正调用
 
 step2. 模型判断当前任务需要使用skills时才完整读SKILL.md文件：包装成一条用户消息user message，直接插进了对话流 (但界面上不会像真的用户发言一样刷出来)；~~而不是作为system prompt插入，因为系统提示词在整个会话里是要反复使用的，考虑到缓存命中计费规则，改动它会导致提示词缓存Prompt Cache大面积失效，每轮都重新计费，而追加一条消息是纯增量，前面的缓存一点不伤~~
@@ -232,10 +235,20 @@ step2. 模型判断当前任务需要使用skills时才完整读SKILL.md文件�
 step3. 附录references&scripts按需读取
 
 
-## 动态skill
+## 动态skill进阶小技巧
 skill不只是静态文档，还可以：
 * 接收参数：正文里可以写$ARGUMENTS占位符，用户敲/skill名 提示词 的时候，提示词会被原样填进占位符的位置；模型自主调用时同样可以传参
-* 执行命令：正文里可以用!\`命令\`的语法嵌一段shell命令，skill被调用时，claude code会先把这条命令跑了，把输出结果填进正文，再把填好的成品交给模型；但是出于安全考虑，来自MCP服务器的远程skill，永远不执行正文里嵌的命令
+* 内嵌shell执行命令：正文里可以用!\`命令\`的语法嵌一段shell命令，skill被调用时，这些命令在技能被调用前先在宿主机执行，claude code会先把这条命令跑了，把输出结果填进正文，再把填好的成品交给模型；但是出于安全考虑，~~来自MCP服务器的远程skill，永远不执行正文里嵌的shell命令~~
+* frontmatter字段中的paths字段是条件技能触发路径：声明了paths的技能是条件技能，当用户操作/改变/修改了匹配该路径/glob pattern的文件时，技能自动激活并注入上下文；这是一种精准触发的hook订阅模式
+
+# MCP扩展
+让AI模型能统一接入外部工具和数据源，如何管理MCP：
+* 工具池集成：所有MCP工具在被统一进工具池时，名称通过buildMcpToolName()规范化，这个一致的命名格式让工具池中的MCP工具和内建工具保持统一schema，模型无需区分来源；MCP工具加载后，通过assembleToolPool()与内建工具合并到统一的工具池，对模型而言，无论工具来自内建还是MCP，都只是Tool接口的一个实例，Schema完全一致；而且~~不是将内置工具和MCP工具混合排序~~，而是<mark>内置工具排序后作为稳定前缀，MCP工具排序后追加，因为MCP工具变化时，内置工具前缀不变，就能利用缓存命中机制让缓存不失效、大幅降低API成本</mark>
+* 描述长度限制MAX_MCP_DESCRIPTION_LENGTH：所有超过2048字符的工具描述会被强制截断，防止超长文档塞满模型上下文窗口
+* 并发连接控制：防止启动时大量MCP并发导致卡死，本地默认3个并发 (可通过环境变量覆盖)、远端连接默认20个并发 (因为是网络IO，并发价值更高)
+
+## MCP工具暴露
+<mark>claude code的MCP依然使用延迟加载机制</mark>，~~而不是把所有工具预先加载到上下文中~~：MCP工具默认是deferred的 (除非设置alwaysLoad: true会永远不延迟，直接出现在初始prompt中)，启用工具搜索ToolSearchTool时只有已发现的MCP工具才会发送；只有当工具搜索未启用时，才会全部发送所有MCP工具 (因为没有deferred过滤)
 
 
 # 安全机制
@@ -247,6 +260,7 @@ skill不只是静态文档，还可以：
 <div class="caption">
     buildTool()的默认值策略
 </div>
+
 
 ## 是否允许工具执行Tool Permission (应用层逻辑拦截)
 文件：src/services/tools/toolExecution.ts的checkPermissionsAndCallTool函数中
@@ -271,7 +285,10 @@ step4. PreToolUse Hooks是工具执行之前的自定义拦截点：它既可以
     Hook可产生的动作；系统settings.json规则 (denyList/askList+工具自身checkPermissions)是底线，Hook不能绕过这些强制规则，它们分层、共同保证了安全
 </div>
 
+
+
 ## 工具执行环境Sandbox (系统级隔离)
+更多见[claude code]()
 ### 什么是沙箱Sandbox？
 沙箱对于文件路径和网络域名分别构建白名单和黑名单，圈定了LLM可以直接访问操作的路径
 * 白名单：直接写入本地

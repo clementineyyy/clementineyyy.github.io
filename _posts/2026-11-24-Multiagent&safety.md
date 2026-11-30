@@ -26,13 +26,23 @@ toc:
 * 过程重、任务轻：比如大范围搜索、日志分析、专项审查
 * 不能拆需要连续对话上下文的任务：比如反复讨论的方案
 
+<div class="row mt-3">
+    <div class="col-12 mt-3 mt-md-0">
+        {% include figure.liquid loading="eager" path="assets/img/learningRoute/multiagent.png" class="img-fluid rounded z-depth-1" %}
+    </div>
+</div>
+<div class="caption">
+    使用多智能体协作的几种情况
+</div>
+
 多智能体协作常见方式：
 * 父子型：主agent处理整个任务，遇到某个子问题时派一个subagent出去搞定，拿结果回来接着干
 * 平级协作型：几个agent职责对等，通过共享状态或者消息互相协作
 * 主从型：有一个专门的协调者agent，它自己不干活，只负责派worker、收结果、做合成，worker之间互不通信，全靠协调者调度
 
+# 安全机制
 
-# Hooks
+## Hooks
 由程序在固定时机自动执行动作 (如测试、格式化和安全扫描)，将动作绑定到任务的生命周期节点上，当任务运行到某个节点时，agent会自动调用预先配置的handler，不需要用户再次发送提示词；handler执行完成后，再通过退出码或JSON结果告诉agent是继续运行、停止当前动作，还是把新的上下文交回给模型
 
 <div class="row mt-3">
@@ -43,4 +53,11 @@ toc:
 <div class="caption">
     hooks的配置参数：PreToolUse能做拦截，检查这次操作合不合规，不合规直接不让执行；PostToolUse做善后，比如改完文件自动跑格式化
 </div>
+
+## 业界安全机制实践对比
+
+|  | Codex | Claude Code | Pi |
+|:---:|:---:|:---:|:---:|
+| 沙箱启用条件 | 默认权限模式会自动启用沙盒 | 默认关闭 | 无 |
+
 

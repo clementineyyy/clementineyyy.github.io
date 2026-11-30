@@ -161,7 +161,8 @@ toc:
 [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill)或者Anthropic官方的frontend-design Skill
 
 ## Skills for coding agent
-1. /resume选择某次会话session。/rewind (codex desktop创建新分支或codex cli中双击esc，可以压缩上下文，因为直接cut context)只回退对话上下文，不会撤销Codex在此之后对代码文件所做的修改。也就是说，对话“穿越”回去了，但磁盘上的代码文件依然停留在最新状态
+1. /resume选择某次会话session恢复完整历史链resume a session，在一个活跃的claude code会话内部，切换到另一个不同的会话记录session
+2. /rewind (codex desktop创建新分支或codex cli中双击esc，可以压缩上下文，因为直接cut context)只回退对话上下文，不会撤销Codex在此之后对代码文件所做的修改。也就是说，对话“穿越”回去了，但磁盘上的代码文件依然停留在最新状态
 
 
 # 如何改进LLM-based项目

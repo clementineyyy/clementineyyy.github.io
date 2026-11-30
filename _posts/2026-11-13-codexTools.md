@@ -150,6 +150,17 @@ ResponsesApiRequest请求中的parallel_tool_calls字段表示支持并行，模
     长工具调用的交互
 </div>
 
+# 一些常用工具
+## Web搜索工具
+* 来源：原生扩展/内置的，~~不是MCP导入来的~~
+* 来源：工具暴露方式是Direct，~~不是MCP~~，因此LLM第一轮就能看到web search tool (前提是web search必须被启用且模型provider必须支持搜索，否则依然看不到)
+* 具体实现：
+  * 解析模型传入的搜索命令是search/open page/find in page
+  * 通过模型provider解析路由，获取HTTP传输层和认证
+  * 构建搜索请求，直接发送到alpha/search端点
+  * 发送开始/完成事件到rollout/trace
+  * 返回搜索输出给模型
+
 # Skills
 按需加载
 
@@ -176,7 +187,9 @@ Codex里内置了/skill-creator，加上用户提示词可以直接创建skill
 
 
 # MCP扩展
-
+MCP工具暴露策略：有一系列过滤规则
+* MCP元数据层面的visibility过滤：如果MCP工具没有meta.ui.visibility元数据，默认对模型可见；如果有visibility元数据，只有显式包含"model"才可见，否则对模型隐藏
+* 如果启用搜索工具，MCP工具被设为Deferred，不放入初始列表、不会出现在模型第一轮看到的model_visible_specs中，模型只有在主动调用工具搜索Tool Search才能发现这些延迟工具；如果不启用搜索工具，那么MCP工具直接放入初始可见列表
 
 
 # 参考文献

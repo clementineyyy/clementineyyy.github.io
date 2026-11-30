@@ -71,32 +71,57 @@ toc:
 # 如何判断工具能否真正执行？
 见[Codex工具调用源码深入解析](https://clementineyyy.github.io/blog/2026/codexTools/)、[Claude Code工具调用源码深入解析](https://clementineyyy.github.io/blog/2026/claudecodeTools/)和[Pi Agent工具调用源码深入解析](https://clementineyyy.github.io/blog/2026/piTools/)的对应部分
 
-# 代码检索工具
+# 一些常用工具
+## Bash工具
+用来执行Shell命令，可以运行任何CLI工具 (包括git、npm、docker、curl等)、执行脚本
+
+## 代码检索工具
 代码检索是把和当前任务相关的几个片段塞给模型
 harness[不用RAG来检索代码的原因见我的RAG笔记](https://clementineyyy.github.io/blog/2026/RAG/#rag%E7%9A%84%E4%BC%98%E7%BC%BA%E7%82%B9)，而是用代码检索工具；<mark>整个过程是模型一步步推进的，每一步看到上一步的结果，决定下一步搜什么、读什么，每一步都基于上一步的结果调整方向</mark>，而RAG是一次性召回、没有循环
 
-## glob
-按文件名pattern (如\*\*/*.tsx)找文件，设计：
+### glob
+按文件名模式pattern (如\*\*/*.tsx)找文件，设计：
 * 结果按修改时间倒序排列：最近改过的文件排在前面，因为大部分时候，最近改过的就是跟当前任务最相关的，这是个很朴素但很有效的启发式规则
 * 结果有100文件硬上限：超出会截断，避免输出爆炸把上下文塞满，模型如果还想看更多，可以收紧pattern再搜一次
 
-## grep
+### grep
 按内容关键字找代码；单独使用grep工具而不使用bash工具调命令grep -r "xxx" .的原因：
 * 权限统一管控：bash是个万能工具，理论上能跑任何命令，包括rm、curl、git push，用grep工具相当于在高频操作上单独画了一道权限闸门，更安全
 * 输出格式可控：直接跑bash grep，输出就是一坨纯文本，但grep工具可以提供结构化输出：行号、上下文行、按文件分组、甚至支持显式匹配行的内容、只返回匹配文件名和只返回匹配行的数量三种粒度，让模型按需选择，token浪费少很多$\rightarrow$<mark>所以只返回检索到的相关代码片段/文件路径 (默认)/计数</mark>，~~而不会把整个目标文件放进上下文~~
 * 性能：claude code的grep底层用的是ripgrep，不是传统 grep；ripgrep是Rust写的，多线程并行、自动尊重.gitignore (不去搜垃圾目录如node_modules)，速度比传统grep快很多
 
-## read
+### read
 按需读文件内容，需要哪部分就只读哪部分：
 * 默认只读2000行，超出会截断；如果文件超出2000行，那么模型可以指定offset和limit参数，分段读取 (比如先读1到2000行看看大概结构，确定要看的具体位置，再offset=3500, limit=500精准读那一段)
 * 每次都直接stat磁盘文件、读取最新内容，不缓存、不索引、不预处理：只要刚改了文件，下一次read立刻能看到新内容，实时不滞后
 
 
 # Skills
+<mark>把反复使用的经验整理成可复用、可发现、可按需加载的能力包</mark>，适合沉淀那些“不是一次性问题，而是经常重复出现的一类任务”，比如代码审查规范、Git提交信息格式、数据分析步骤、周报/研报/PRD模板、API调试流程、前端UI审查清单、SQL生成校验规则和企业内部文档写作规范；tool是让agent能做一个动作，skill是告诉agent做这类任务时应该按什么方法、标准和流程来做
+
+为什么需要skill：
+* 避免prompt过长，每次调用都浪费上下文
+* 避免到处复制同一套规则&工作流，让多agent之间保持一致
+* 避免规则、模板、脚本、示例散落在聊天记录、代码注释和文档里，保持一致性和可维护性
+* 团队成员可复用skill已经打磨好的工作流
+
+SKILL.md通常分成两部分：
+* YAML Frontmatter：给模型或框架看的元数据，含有各种字段
+* Markdown正文：给agent执行任务时看的详细说明
+
 ## 渐进式披露
-将技能信息分为三个层次，智能体按需逐步加载，既确保必要时不遗漏细节，又避免一次性将过多内容塞入上下文窗口
+将技能信息分为三个层次，智能体按需逐步加载，既确保必要时不遗漏细节，又避免一次性将过多内容塞入上下文窗口，避免模型面对太多技能时更难选择
 
 step1. 元数据Metadata：每个技能都存放在一个独立的文件夹中，核心是一个名为SKILL.md的Markdown文件，这个文件必须以YAML格式的Frontmatter开头，定义技能的基本信息；当<mark>智能体启动时，它会扫描所有已安装的技能文件夹，仅读取每个SKILL.md的frontmatter部分，将这些元数据加载到系统提示词中；而MCP实现中，当客户端连接到一个服务器时，通常会通过tools/list请求获取所有可用工具的完整工具定义JSON Schema (一次性加载全部)</mark>
+
+<div class="row mt-3">
+    <div class="col-12 mt-3 mt-md-0">
+        {% include figure.liquid loading="eager" path="assets/img/learningRoute/test.png" class="img-fluid rounded z-depth-1" %}
+    </div>
+</div>
+<div class="caption">
+    测试skill触发是否稳定
+</div>
 
 step2. 指令instructions：当智能体通过分析用户请求，判断某个技能与当前任务高度相关时，会读取该技能的完整SKILL.md文件内容，将详细的指令、注意事项、示例等加载到上下文中
 
@@ -120,10 +145,25 @@ step3. 脚本与参考Scripts&References：对于更复杂的技能，SKILL.md�
   * 复用性：同一个MCP服务器可以被多个Skills使用
 
 # MCP扩展
-MCP (Model Context Protocol)提供了一套统一的通信规则，让agent可以用相同的方式发现和调用不同的外部工具，~~而不需要每接入一个外部系统，都要单独定义工具说明、参数格式和返回结果~~；MCP (理解为充电转换器)给AI (理解为手机)和外部工具 (理解为各国不同型号电源)之间定一个统一的插口，工具方照着协议实现一个MCP Server，任何支持MCP的AI应用都能直接插上用，不用再各家单独适配；外部服务通过MCP告诉agent自己能提供什么数据和操作，agent再根据当前任务选择对应的能力
+MCP不仅可以暴露工具，MCP可以暴露的范围包括：
+* Tools执行动作：由模型触发，让模型自动决定何时调用；当客户端连接到一个服务器时，<mark>通常会通过tools/list请求获取所有可用工具的完整工具定义JSON Schema (一次性加载全部)</mark>
+* Resources读取内容：应用/宿主决定如何使用、如何纳入上下文
+* Prompts可复用的提示词模板/工作流模板：由用户显式选择，触发某种模板化工作流
 
-## 暴露工具
-当客户端连接到一个服务器时，通常会通过tools/list请求<mark>获取所有可用工具的完整工具定义JSON Schema (一次性加载全部)</mark>
+## MCP的作用
+MCP (Model Context Protocol)提供了一套跨应用、跨框架、跨宿主都能复用的统一连接标准/通信规则，<mark>让不同agent/AI应用可以用相同、统一的方式发现和调用不同的外部工具和数据源 (重点是标准化接入和跨应用复用)</mark>，~~而不需要每接入一个外部系统，都要单独定义工具说明、参数格式和返回结果，也不用每个AI应用都重复接一遍外部系统 (例如同样是接GitHub、Slack、数据库、文件系统，cursor要写一套，claude code要写一套，自研agent平台又要写一套)~~；MCP (理解为充电转换器)给AI (理解为手机)和外部工具 (理解为各国不同型号电源)之间定一个统一的插口，工具方照着协议实现一个MCP Server，任何支持MCP的AI应用都能直接插上用，不用再各家单独适配；外部服务通过MCP告诉agent自己能提供什么数据和操作，agent再根据当前任务选择对应的能力
+
+## MCP架构
+客户端-服务器架构：
+* MCP Host：MCP主机，是用户真正交互的应用 (例如IDE、桌面客户端、聊天应用、自研AI平台)；一个Host可以连多台Server
+* MCP Client：MCP客户端，是Host内部负责和某个MCP Server建立协议连接的组件；一个具体Client通常对应一条到某台Server的直接连接
+* MCP Server：MCP服务器，对外暴露Tools/Resources/Prompts等能力的服务
+
+MCP工作流程：
+1. Host/Client发起连接，Client和Server做初始化，双方声明各自支持的capabilities，客户端Client发现服务器Server提供的tools/resources/prompts
+2. 用户提问与上下文注入，模型/应用决策，按需调用或读取：Host把用户问题+已发现的工具说明/资源信息/提示词信息一并提供给模型或应用逻辑，模型决定是否需要调用某个Tool，或者应用决定是否读取某个Resource、选用某个Prompt
+3. 路由与执行：Host/Client按协议把请求发给MCP Server，Server在自己的进程或远端服务中执行真正的逻辑，例如查天气、读文件、查数据库
+4. 结果回传与继续生成：Server把结果返回给Client，Client再把结果交回Host，由Host继续让模型生成最终回答，或者直接展示给用户
 
 
 # 业界工具调用实践对比
@@ -143,7 +183,8 @@ MCP (Model Context Protocol)提供了一套统一的通信规则，让agent可�
 | 工具调用结果返回截断方式 | 单个工具结果限制 (<u>两头都保留、中间截断；无完整路径暂存</u>)+单条消息聚合预算 (<u>只针对元数据</u>) | 单个工具结果限制 (<u>仅从前往后截断；有完整路径暂存可回看</u>)+单条消息聚合预算 (<u>针对完整工具调用结果</u>) | 仅单个工具结果限制 (<u>根据不同工具调用，选择从前往后/从后往前截断；；有完整路径暂存可回看</u>) |
 | 工具调用结果返回截断持久化存储 | rollout保存的工具调用结果也经过截断，但比返回给LLM的截断规则更宽松，<u>Rollout trace目录中的单独runtime_payload文件保留了完整的原始内容</u> | transcript保留的工具调用结果和发给LLM的请求体记录的工具调用结果一致 | 持久化到jsonl中的是截断后的结果，与发给LLM的请求一致 | 
 | 工具调用结果返回形式 | 每个工具调用完成后，产生一个独立的ResponseItem::FunctionCallOutput追加到input数组后面返回给LLM (不会嵌套在一个返回消息中)；工具调用结果的顺序和工具调用请求的顺序保持一致 (FuturesOrdered保证) | <u>多个tool_result block存放在同一个message中</u>，添加到上下文后面返回给LLM；<u>工具调用结果的顺序和工具调用请求的顺序不必保持一致</u> | 工具调用结果按照toolCallId调用的顺序，独立追加在上下文后面 (不会嵌套在一个返回消息中)，即<u>工具调用结果的顺序和工具调用请求的顺序保持一致</u> |
-| skills过长处理策略 |  | 单条skill结果截断+整份skill清单结果截断 | 无 |
+| skills过长处理策略 | 单条skill结果截断+整份skill清单<u>元数据</u>截断+优先级排序保留skill | 单条skill结果截断+整份skill清单结果截断+分级降级方案 | 无 |
+| MCP工具暴露策略 | 延迟加载机制 | 延迟加载机制 | 暴露所有MCP工具 (需自行额外设置过滤钩子) |
 
 
 具体见[Codex工具调用源码深入解析](https://clementineyyy.github.io/blog/2026/codexTools/)、[Claude Code工具调用源码深入解析](https://clementineyyy.github.io/blog/2026/claudecodeTools/)和[Pi Agent工具调用源码深入解析](https://clementineyyy.github.io/blog/2026/piTools/)
