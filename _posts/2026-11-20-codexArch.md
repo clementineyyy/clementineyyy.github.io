@@ -57,6 +57,9 @@ StepContext在每次需要新的步骤上下文时 (如新一次循环turn/新�
 ## 统一消息格式
 codex内部有一套统一的消息格式，提供商需要自己兼容OpenAI Responses API，或者通过代理来适配；codex本身不为每个提供商维护一套不同的消息格式转换逻辑，不需要为每个模型提供商分别把消息改成各自指定的格式
 
+## 输出格式
+LLM的assistant message被当作Markdown来渲染，但这只是客户端显示层的行为，~~并不是LLM被强制要求输出Markdown~~，LLM本身可以输出任何纯文本格式；如果LLM输出的不是Markdown语法 (例如纯XML、JSON)，TUI的Markdown渲染器通常会将其原样显示为纯文本 (因为没有匹配的Markdown标记)
+
 
 ## /goals模式
 参考[openai官方博客](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex)
@@ -74,7 +77,19 @@ codex内部有一套统一的消息格式，提供商需要自己兼容OpenAI Re
   * codex启动时，会从项目根目录一路走到当前工作目录，每一层最多选一个规则文件，再按从远到近的顺序拼起来，离当前目录越近的规则排在越后面，发生冲突时也就拥有更高优先级 (如果codex当前打开的是仓库根目录，后面才让它去改api/，它不会因为读到了API文档，就自动把更深处的AGENTS.md补进当前规则链，要测试API目录的规则，可以在codex中把这个子目录作为本地项目打开，或者把所有文档都要遵守的规则写到根目录)
   * 同一层如果同时存在AGENTS.override.md和AGENTS.md文件，codex会优先选择override文件，这一层只取优先命中的那一份，不会把两份都读进来
 
-
+## 系统提示词
+发给LLM的提示词被封装在Prompt结构体中，包含字段：
+* prefix插入input最前面：
+  * AdditionalTools (仅Lite协议)：工具定义作为developer角色的消息插入input开头，ID基于工具内容的哈希来保证稳；非WebSearch工具不会放在顶级tools字段，而是通过AdditionalTools逐步注入到对话历史中，会导致AdditionalTools消息的ID变化，从而使整个input前缀发生变化，Prompt Cache命中率下降
+  * base_instructions基础指令、系统/开发者提示词文本 (所有协议包括Lite协议都有)：系统提示词文本 (在会话启动时由Host/配置/API参数提供的字符串)作为developer角色的消息插入input开头，ID基于指令文本的UUID v5哈希，<mark>这保证相同的系统指令在多次不同请求中拥有相同的ID，利于Prompt cache缓存命中 (即使对话历史在增长，只要开头的系统指令不变，前缀部分就可以被缓存命中)</mark>
+* input对话历史输入项 (包括用户消息、助手消息、工具调用、已执行工具的输出等)
+* tools工具定义列表：普通协议下，工具定义在顶级tools字段中，不影响input前缀的ID稳定性
+* parallel_tool_calls是否允许并行工具调用
+* base_instructions
+* output_schema模型输出的JSON Schema
+* output_schema_strict是否严格验证输出schema
+* prompt_cache_ttl提示词缓存TTL
+* cyber_access_program网络访问程序配置
 
 ## 压缩/compact
 ### 自动压缩的位置/时机
@@ -90,10 +105,11 @@ codex会<mark>根据配置和模型服务能力选择压缩方式：启用token�
 摘要总结做法：
 * 先把完整历史克隆出来 (包含所有工具调用结果、图片等，~~没有预先按大小剔除~~)，作为prompt发给LLM生成摘要；只有当LLM请求本身因ContextWindowExceeded失败时，才会从历史头部移除最旧的item重试 (~~压缩前不会专门为了避免OOM而预先剔除大工具调用结果或图片~~)；在构造最终紧凑历史时，从后往前选user messages，只保留文本部分，会对非纯文本内容 (含图片、音频等)做token预算截断，多媒体被丢弃
 * <mark>压缩使用主对话的同一个模型 (这样可以复用Prompt Cache，命中缓存来省钱并加快推理速度)</mark>
-* 压缩后的历史只保留：
-  * 选定的最近用户消息，受COMPACT_USER_MESSAGE_MAX_TOKENS限制
+* 压缩后发给LLM的历史只保留：
+  * system prompt
+  * 按token预算COMPACT_USER_MESSAGE_MAX_TOKENS限制从后往前保留选定的最近用户消息
   * 新生成的压缩摘要CompactionSummary
-  * 世界状态 (skill指令、base instructions、环境上下文等)，插入到摘要前后
+  * 世界状态 (skill指令、base instructions、环境上下文、项目规范、最近修改的文件等)，插入到摘要前后
   * 保留的待处理agent邮件，受MAX_RETAINED_AGENT_MESSAGE_TOKENS限制
   * ~~具体的文件读取历史 (Read/Bash/Grep/Glob/WebFetch/WebSearch/Edit/Write的工具调用结果)不会被恢复~~：模型压缩后看到的只是摘要，如果摘要里没提到具体文件路径或内容，模型需要重新读文件
 * 压缩结果还会作为恢复点checkpoint写入rollout，之后恢复任务/会话时，可以从最近一次有效checkpoint接上后续记录，见[会话持久化的会话如何恢复部分](#会话如何恢复)；多次压缩时，把完整历史 (含第一次摘要)作为prompt发给LLM，由LLM重新生成一个完整的新摘要，旧摘要被整体替换；虽然对于coding agent来说，“改了哪些文件”是至关重要的信息，但是~~codex不存在跨压缩累积的文件跟踪列表，系统层面也没有独立的文件跟踪清单~~
@@ -115,6 +131,7 @@ step4. 最后写入rollout JSONL
 
 
 # 会话持久化
+
 <div class="row mt-3">
     <div class="col-12 mt-3 mt-md-0">
         {% include figure.liquid loading="eager" path="assets/img/learningRoute/restore.png" class="img-fluid rounded z-depth-1" %}
@@ -132,9 +149,10 @@ step4. 最后写入rollout JSONL
 rollout文件的路径：
 > $CODEX_HOME/sessions/YYYY/MM/DD/rollout-\<YYYY-MM-DDThh-mm-ss\>-\<thread_id\>.jsonl
 
-rollout JSONL文件的内容包括：
+rollout JSONL文件的内容/持久化的对象是对话历史记录和元数据，
+包括：
 * 首行：SessionMetaLine会话元数据 (会话id、线程 id、时间戳、cwd、模型提供商、source、历史模式、base instructions、git信息等)
-* 后续行：按时间序排列的rolloutItem，包括用户消息事件、模型响应ResponseItem、工具调用输出、turn上下文、token用量、压缩标记compacted等
+* 后续行：按时间序排列的每行一个的rolloutItem，包括EventMsg (用户消息、模型回复、工具调用事件等)、模型结构化响应ResponseItem、TurnContext&TurnStarted&TurnComplete等turn边界事件、token用量TokenUsageRecord、CompactedItem压缩后的替换历史等；对于用户发送的本地文件，记录完整的本地文件路径，而且只记录路径引用，如果文件后来被移动、删除或路径失效，后续确实可能找不到这个文件
 
 rollout JSONL记录的~~并不是和会话相关的全部内容~~，而是只记录可回放的历史事件序列。某些展示/查询用元数据 (如preview、title/name、section、section_position、archived_at、recency_at等)主要存储在SQLite中，作为可重建的查询索引
 

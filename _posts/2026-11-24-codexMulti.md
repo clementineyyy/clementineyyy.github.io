@@ -44,6 +44,20 @@ subagent是codex临时派出去执行某个子任务的独立线程$\neq$自定�
 <mark>纯提示词：在系统提示 (spawn_agent工具描述)层面引导模型将任务拆分为互不重叠的写入范围</mark>，从源头避免并发修改同一文件；如果多个subagent确实同时修改同一文件，codex不会介入解决冲突，后写入的会覆盖先写入的，具体取决于底层文件系统/操作系统行为
 
 # 安全机制
+## 指令权限
+分为Skip无需审批、直接执行，NeedsApproval需要审批 (可缓存，同一会话内已获批的相同操作，后续直接通过)，NeedsHumanApproval每次都需要人工决策，Forbidden禁止执行这4种
+
+1\. 无需用户判断、直接执行Skip的指令：
+  * Patch/文件编辑：只写入可写路径 (工作区根、允许的写入目录)，且要么权限配置是Disabled/External不加沙箱，要么平台有可用沙箱
+  * Shell命令：当是默认权限approvalPolicy: "on-request"且权限配置不是read-only (即:workspace、:danger-full-access等允许写入的配置)，shell命令直接执行，无需用户判断，只有文件系统受限策略Restricted (比如:read-only权限配置或者配置了明确的读写根但非全盘写)才需审批；当--approval-mode never时，所有shell命令直接执行，失败直接返回给模型，不升级到用户
+
+2\. 需要用户判断才能执行NeedsApproval/NeedsHumanApproval/Forbidden的指令：
+  * 危险shell命令：比如rm -rf/sudo/危险PowerShell/危险cmd，如果沙箱升级请求Granular.sandbox_approval == false (危险命令需要沙箱提权)，那么禁止执行Forbidden；如果不是Granular.sandbox_approval == false，那么根据exec policy流程策略审批危险命令，如果有匹配的allow规则 (见C:\Users\用户名\\.codex\rules\default.rules)则Skip，否则通常也会进入NeedsApproval需要用户判断
+  * 写入项目外Forbidden、只读沙箱且无可写根Forbidden、无沙箱可用且路径未知NeedsApproval
+  * 标记为未信任untrusted的项目，所有指令都需要用户判断，除非显式信任
+
+3\. MCP工具的权限：默认Auto，自动批准、不弹窗 (但Auto模式下若工具未声明只读read_only_hint = true或者声明破坏性destructive_hint = true，仍然需要用户审批、不会静默执行)；Prompt每次都提示用户、Writes仅写操作需提示、Approve需显式批准
+
 ## 沙箱Sandbox
 默认权限模式会自动启用沙盒
 

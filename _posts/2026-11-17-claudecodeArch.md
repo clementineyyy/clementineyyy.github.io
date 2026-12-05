@@ -35,9 +35,6 @@ step3. query：流式包装层/异步生成器，它会一边干活一边吐结�
 step4. queryLoop真正的循环：准备消息 → 调模型 (流式接收的，模型每吐出一小段内容 (可能是几个字符)，主循环立刻就能拿到，收到的是文字块/tool_use块的一部分；主循环一边收，一边干两件事：<mark>把文字块往上抛出去、让用户能即时看到模型在打字，把tool_use块攒起来准备等会儿执行</mark>) → 判断 → <mark>执行所有工具 (模型还在吐字、工具就开跑了：模型一边流式输出，主循环就一边监听；一旦识别出一个完整的tool_use块，立刻把它丢给后台开始执行，不等模型流完；等模型流完，最早开始执行的那个工具，可能已经回结果了)</mark> → 塞回结果
 
 
-
-
-
 ## ReAct VS Tool-use Loop
 <div class="row mt-3">
     <div class="col-12 mt-3 mt-md-0">
@@ -93,6 +90,9 @@ Tool-use Loop：LLM外面没有强制思考，信任模型的推理能力，保�
 ## 统一消息格式
 Claude Code内部有一个统一的消息格式，~~但不需要为每个模型提供商单独转换消息格式~~，因为它只支持Anthropic生态内的4个提供商，所有支持的提供商使用同一套Anthropic消息格式，由Anthropic官方维护的对应SDK统一处理；Claude Code的模型访问层是围绕Anthropic生态硬编码的，~~没有针对第三方提供商 (如DeepSeek、OpenAI等)的适配器机制~~，需要自行实现消息格式的转换
 
+## 输出格式
+不强制LLM输出Markdown格式，LLM返回的是assistant消息中的content文本块，可以是任意纯文本、Markdown、XML、JSON、代码、纯文本等都可以；但Assistant消息的所有文本内容 (无论LLM输出的是 Markdown、JSON、XML、纯文本还是代码)都会被渲染为Markdown供用户阅读
+
 ## Plan Mode
 Tool-use Loop是边想边做，缺点在于浪费模型的精力而且容易跑偏
 
@@ -126,26 +126,44 @@ Plan Mode是一个更精细的两阶段工作流：复杂任务先规划、再�
 ## CLAUDE.md文件
 * 每次开新会话，claude code都会自动把它读进来 (启动加载)，塞进对话的最前面
 * 全局配置放在~/.claude/CLAUDE.md，所有项目都会加载，适合写个人偏好，比如“回答用中文”“commit信息别写太长”，启动加载；项目配置放在项目根目录，写这个项目的技术栈、命令、规范，启动加载；放在项目子目录里的CLAUDE.md~~不是启动就加载的~~，而是等 claude读到那个子目录下的文件时才带进来 (按需加载)，可以放各模块的规范
-* 
 
 
 ## 系统提示词
-system prompt不是一个静态的文本文件，它是动态组装的，由十几个section拼接而成，包括：
+system prompt~~不是一个静态的文本文件~~，它是动态组装的，由十几个section拼接而成，把常驻规则、会话上下文、专项任务说明分开治理，defaultSystemPrompt由getSystemPrompt()生成，包括：
 * 角色定义与安全红线：
   * 告诉claude code它是谁 (它把自己定位为interactive agent，而不是assistant或chatbot，这从一开始就暗示了模型应该主动采取行动，而不是被动回答)
-  * 要求不能乱编URL、遵守Git操作安全协议，然后<mark>先说可以做什么 (如授权的安全测试、CTF挑战)，再划定不能做什么 (如DoS、供应链攻击)；这种先肯定再约束的写法，比纯禁止清单效果好得多，它给了模型清晰的判断依据，而不是一堆模糊的红线</mark>
+  * 要求不能乱编URL、遵守Git操作安全协议、避免引入安全漏洞，然后<mark>先说可以做什么 (如授权的安全测试、CTF挑战)，再划定不能做什么 (如DoS、供应链攻击)；这种先肯定再约束的写法，比纯禁止清单效果好得多，它给了模型清晰的判断依据，而不是一堆模糊的红线</mark>
 * 行为准则/怎么做事：比如
-  * 要求修改代码前先阅读：因为很多agent会根据用户描述直接生成代码，而不先看看现有代码是什么样的，结果经常和项目风格不一致或者引入重复实现
-  * 代码风格要少即是多：因为agent容易修一个bug，结果顺手把整个文件重构了，加了一堆没要求的类型标注和错误处理，这是需要明令禁止的
-  * 失败处理要先诊断再换方案：避免agent反复重试/直接放弃，要求agent先搞清楚为什么失败了，再决定是修复还是换方案
-* 操作安全：规定什么操作需要用户确认，考虑到操作的可逆性 (one-way door/two-way door)和影响范围 (比如读文件、改本地代码是低风险的，直接放行，因为它们可逆、只影响本地；git push、发Slack消息是高风险的，必须确认，因为它们不可逆、影响他人)，解决权限蔓延的问题 (用户同意了一次push不代表以后都自动push，授权是一次性的、有范围的)
+  * 要求修改代码前先阅读、读文件后再改代码：因为很多agent会根据用户描述直接生成代码，而不先看看现有代码是什么样的，结果经常和项目风格不一致或者引入重复实现
+  * 代码风格要少即是多、不要过度设计、不要额外加注释和类型：因为agent容易修一个bug，结果顺手把整个文件重构了，加了一堆没要求的类型标注和错误处理，这是需要明令禁止的
+  * 失败处理要先诊断再换方案：工具调用被拒绝后不能原样重试，避免agent反复重试/直接放弃，要求agent先搞清楚为什么失败了，再决定是修复还是换方案
+  * hooks反馈要视作用户输入、上下文会被自动压缩
+* 操作安全：规定什么操作需要用户确认，考虑到操作的可逆性 (one-way door/two-way door)和影响范围 (比如读文件、改本地代码是低风险的，直接放行，因为它们可逆、只影响本地；git push、发Slack消息是高风险的，必须确认，因为它们不可逆、影响他人)，解决权限蔓延的问题 (用户同意了一次push不代表以后都自动push，授权是一次性的、有范围的)；外部tool result可能存在prompt injection
 * 工具使用指南：不让模型直接用cat读文件、用sed改代码，原因在于可审查性，用专用工具而不是Bash不仅是体验问题，更是安全问题：
   * 当模型调用Read工具读文件时，UI会清晰地展示“agent正在读取src/index.ts”；但如果模型执行cat src/index.ts，用户看到的只是一条Bash命令和一大坨输出，完全不知道agent在干什么
   * 而且专用工具有专用的权限检查：Read工具会检查文件路径是否在允许范围内，而cat命令就没有这层保护了
-* 输出风格约束
-* <mark>插入一条__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__来使用/命中缓存</mark>：分割线之上的内容对所有用户都完全一样；分割线之下的内容，每个用户都不同，命中缓存可以省钱
+* 输出风格约束：输出给用户的文字如何呈现
+* <mark>插入一条__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__来使用/命中缓存</mark>：分割线之上的内容对所有用户都完全一样、尽可能保持稳定 (静态)；分割线之下的内容允许更多session级变化，每个用户都不同，命中缓存可以省钱 (动态)；Prompt cache缓存：
+  * 是Anthropic API服务器端的Prompt Caching功能：Claude Code只是在调用API时，在特定的内容块上打cache_control标记，告诉Anthropic服务器把这部分提示词缓存起来，后续请求复用；后续请求如果发送相同的前缀内容，服务器命中缓存后~~不会重新传输和处理这部分token~~，只收取更便宜的cache_read_input_tokens费用~~而不是cache_creation_input_tokens~~，缓存TTL通常为5分钟、特定条件下可延长至1小时
+  * 默认section都应该缓存，静态部分被加上cache_control、使其能在服务器端缓存并被不同会话/请求复用，动态部分不加缓存标记、每次请求都重新发送
+  * 工具定义tool schema也可以附带cache_control，使服务器缓存工具描述，避免每次请求都重新传输所有工具的JSON Schema
+  * 缓存标记marker放在消息数组的最后一条消息上，这条消息 (通常是用户的最新输入)会被加上cache_control；这样可以把对话历史中最可能被复用的前缀 (通常是最近的一条用户消息及其之前的所有内容)标记为可缓存，这样下一轮对话时服务器可以命中缓存，避免重新传输整个对话历史
+  * prompt cache不是永久缓存，而是和会话生命周期事件绑定，比如/clear、/compact、enter/exit worktree、resume/restore session之后clearSystemPromptSections()
 * 环境信息注入：让模型知道自己在哪里，是什么操作系统、什么Shell、什么项目目录
-* 最后加上CLAUDE.md文件、记忆系统的记忆、MCP
+* 最后加上记忆系统的记忆、MCP、用户级上下文包括CLAUDE.md文件 (CLAUDE.md并不是prompts.ts里写死的一段模板，它是运行时扫描、读取、拼接后作为user context注入)和currentDate (日期也不是主prompt文本的一部分，而是独立字段)和系统级上下文包括git status 快照和cache breaker注入项 (提供本轮推理必须知道的系统状态)
+
+其他注入部分 (如customSystemPrompt、appendSystemPrompt、memoryMechanicsPrompt、systemContext)本身是外部传入的字符串，静态/动态属性取决于调用方传入的内容，不在getSystemPrompt()内部分类；系统提示词组装优先级：
+1. override system prompt设置时替换全部且不再包含appendSystemPrompt
+2. coordinator system prompt设置时替换defaultSystemPrompt
+3. agent system prompt在proactive模式下追加到default之后、非proactive下替换default/customPrompt
+4. customPrompt设置时替换defaultSystemPrompt
+5. appendSystemPrompt始终追加在末尾 (override system prompt除外)
+
+其他提示词：
+* compact prompt：在单次任务里强力约束输出协议：禁止工具、限制格式、限制轮次、强化总结结构
+* session memory prompt：要求只用Edit工具更新notes，说明session memory更新~~不是自由总结~~，而是“带模板约束的结构化文档维护任务”
+* memory extraction prompt：限制工具集合与回合策略，~~不是简单地说“帮我提取记忆”、让模型自由发挥~~，而是明确限制：可用工具只有Read/Grep/Glob/只读Bash/Edit/Write，不允许MCP、Agent、可写 Bash，要先并行读、再并行写，只能使用最近若干消息，禁止再去读源码验证
+
 
 # 压缩/compact
 <mark>claude code压缩的精髓在于不仅高效利用上下文窗口，还让LLM可以顺利接着上下文继续工作</mark>，~~而不是因为上下文被砍掉了，模型就忘了之前的事情、重新开始~~，<mark>丝滑到仿佛从来没有压缩过</mark>；所以压缩的目标不是“把上下文压得越小越好”，而是“在不丢失重要信息的前提下，把上下文压到足够小，让模型能顺利继续工作”
@@ -219,7 +237,11 @@ step5. :star:全量摘要：绝对阈值触发自动压缩，<mark>触发阈值 
 # 会话持久化
 一句话总结：每个会话对应一个独立的JSONL文件作为主transcript，每条消息携带parentUuid形成链式链表；写入时通过appendEntry分流到主transcript/subagent transcript并异步批量落盘，会话级元数据缓存后在退出前回写；恢复时通过沿parentUuid从叶子回溯重建对话链，并把元数据、工作区、代理模式等状态回灌到新进程，让用户能无缝继续之前的对话
 
-## 整体分层结构
+持久化的内容是对话消息和会话级元数据 (比如标题、tag、模式、工作区状态等)，存在同一个JSONL文件里：
+* 对于用户发送的文件，完整内容进入JSONL的前提是：文件大小默认$\le$.256KB而且不是PDF或者PDF页数$\le$.10页，超过这个限制的PDF文件会被完全跳过、不进入JSONL；如果文件不是PDF而且大小超过256KB，那么完全不进入JSONL；超过10页的大PDF只会记录引用而不记录完整内容；如果文件大小在256KB限制内，但读取时token超限，那么会截断到前2000行并标记truncated: true提示模型内容不完整；
+* 对于Agent工具编辑的文件：完整内容在File History文件系统，JSONL只存路径引用即路径→备份版本的映射、不记录文件完整内容
+
+
 <div class="row mt-3">
     <div class="col-12 mt-3 mt-md-0">
         {% include figure.liquid loading="eager" path="assets/img/learningRoute/consistent.png" class="img-fluid rounded z-depth-1" %}

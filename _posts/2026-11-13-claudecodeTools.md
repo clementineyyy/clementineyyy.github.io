@@ -156,7 +156,14 @@ hasPermissionsToUseTool：运行时权限检查，基于tool名称、输入内�
 ## 工具跑挂之后，对话凭什么还能继续？
 问题：API规定<mark>每个tool_use块，必须有一个对应的tool_result块跟它配对，如果消息历史里有个孤零零的tool_use没人接，下一轮请求直接被API拒收，报错说“工具调用ID对不上”</mark> (比如模型刚吐完tool_use块，网络突然断了，工具根本没开始跑；或者工具跑到一半，用户按了Ctrl+C；或者模型出了问题，主循环临时切换到备用模型，即模型降级，前一个模型吐出的tool_use就没机会执行了，此时消息历史里就有了孤立的tool_use块。你不处理，下一轮想再调模型，API直接拒收，会返回一个请求格式不对的错误)
 
-claude code的解决方案：合成一个假的工具结果塞回去，内容写“这个工具因为XX错误没执行”。yieldMissingToolResultBlocks函数标明类型是tool_result、内容是错误消息、附上对应的工具调用ID让API能配对上，让模型知道上个工具失败了，从而做出合理的下一步决策
+claude code的解决方案：tool_result以user消息形式返回给模型，合成一个假的工具结果塞回去，内容写“这个工具因为XX错误没执行”；yieldMissingToolResultBlocks函数标明类型是tool_result、内容是错误消息、is_error: true告诉模型此次调用失败、附上对应的工具调用ID让API能配对上，让模型知道上个工具失败了，从而做出合理的下一步决策；各种出错情况和对应的错误消息如下：
+1. 工具不存在/模型调用了未暴露的工具名：\<tool_use_error\>Error: No such tool available: ${toolName}</tool_use_error>
+2. 工具调用被系统/用户中止abort：取消提示CANCEL_MESSAGE："The user doesn't want to take this action right now. STOP what you are doing and wait for the user to tell you how to proceed."
+3. 工具执行时抛出运行时异常、工具内部运行失败：捕获工具call()执行时抛出的任何异常，构造详细错误信息，包含工具名和原始错误消息
+4. 输入验证失败、Zod schema不匹配：错误内容前缀为"InputValidationError:"
+5. 工具自定义验证失败，tool.validateInput()返回false：错误内容直接使用工具返回的message
+6. PreToolUse Hook或canUseTool拒绝权限：返回权限拒绝原因
+7. 平行工具中一个错误导致其他工具被取消：当多个工具并行执行且其中一个失败时，其他尚未开始的工具会被取消并返回此错误
 
 ## 模型输出被截断了，怎么让用户根本感觉不到
 模型每一次返回都有个最大token数限制：Claude Code常规默认是32k，但在某些灰度场景下会被压到8k以控费，一旦模型一口气想吐12k的内容，到8k就被强行截断，剩下的4k没出来，这种状态在API协议里叫“输出token上限错误”。~~一个简单的实现是直接弹个错误框“输出过长了，请重试”；或者更糟，干脆忽略截断，让你看到一段戛然而止的回答~~；claude code的处理办法如下：
@@ -191,6 +198,27 @@ step2. 在下一轮消息里轻轻推nudge一把，让模型自己续写：对�
 <div class="caption">
     asyncio.gather和Promise.all的逻辑；以及它们和codex读写锁的区别
 </div>
+
+# 长工具调用的交互
+短工具调用可以一次等待结束，但是长工具调用需要在运行中观察新输出、与交互式进程继续通信，~~因此不能等到进程退出再返回~~；处理流程如下：
+
+step1. 前台长调用的进度跟进：轮询、定期读取输出文件尾部 (避免读取整个巨大文件)，增量输出，无限循环直到进程退出或被后台化；一旦resultPromise解决、子进程退出，立即返回最终ExecResult，循环结束
+
+step2. 自动/手动后台化：前台运行超时后自动转为后台；用户Ctrl+B是手动后台化
+* 前台调用会阻塞等待进程结束，然后把读取到的输出一次性发给模型
+* 后台调用会立即返回backgroundTaskId，输出继续写文件，模型稍后再通过文件路径读取
+
+step3. 后台任务完成通知、模型如何知道结果：XML封装任务通知task_notification，包含输出文件路径、状态completed/failed/killed和人类可读摘要，模型收到task_notification后，知道某个后台任务结束了：
+* 如果状态是completed/failed，用Read工具读取输出文件路径指向的文件获取完整输出
+* 如果状态是killed，知道任务被中止
+
+step4. 交互式进程停滞检测：~~不支持向运行中的进程实时发送新stdin、不能边运行边交互输入~~，只能读取输出；每5秒检查一次输出文件大小，输出还在增长，说明命令还在跑；当检测到输出停滞已45秒且尾部像交互式提示符时，会发送task_notification建议模型杀死当前任务/用非交互方式重跑
+
+step5. 大输出持久化、尺寸守护与超时处理：
+* 大输出持久化：64MB是持久化上限，如果命令产生了 outputFilePath (输出写入了磁盘文件)，那么在超过64MB时截断，链接或复制到tool-results目录，供模型后续用Read工具读取
+* 尺寸守护：每5秒检查一次输出文件大小，如果输出超过阈值 (默认150KB)且任务已后台化，那么因输出过大而杀死进程；只有在任务已后台化时才会因输出过大而杀死进程，~~前台任务不会被尺寸守护杀死~~
+* 超时处理：如果启用了自动后台化且有超时回调，则将任务后台化而不杀死，否则发送SIGTERM终止进程
+
 
 
 # Claude code的PTC
@@ -288,7 +316,8 @@ step4. PreToolUse Hooks是工具执行之前的自定义拦截点：它既可以
 
 
 ## 工具执行环境Sandbox (系统级隔离)
-更多见[claude code]()
+更多见[Claude Code多智能体协作、安全机制 (钩子&沙箱与护栏)深入解析](https://clementineyyy.github.io/blog/2026/ccMulti/#%E6%B2%99%E7%AE%B1sandbox)
+
 ### 什么是沙箱Sandbox？
 沙箱对于文件路径和网络域名分别构建白名单和黑名单，圈定了LLM可以直接访问操作的路径
 * 白名单：直接写入本地
@@ -305,7 +334,8 @@ step4. PreToolUse Hooks是工具执行之前的自定义拦截点：它既可以
     什么是沙箱sandbox以及claude code的沙箱隔离策略
 </div>
 
-
+# 本地shell命令执行
+直接在本地进程中，通过Node.js的child_process.spawn创建shell子进程，将stdout/stderr重定向到文件句柄或pipe，再读取文件内容返回给模型，~~而不是由子进程通过pipe直接把stdout/stderr交还给Node.js进程~~；如果输出太大就写入磁盘文件，返回文件路径给模型，模型可用Read工具读取
 
 # 参考文献
 1. [Claude Platform Docs](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview)

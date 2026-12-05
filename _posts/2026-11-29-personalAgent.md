@@ -16,6 +16,9 @@ published: false  # 暂时不公开
 
 
 ---
+本地构建执行：http://127.0.0.1:4317/
+npm run build
+npm run start --workspace=pi-personal-agent
 
 域名：personalagent.dpdns.org   来自https://dashboard.digitalplat.org/domains (2027/11/29到期，需提前续费)
 
@@ -28,3 +31,30 @@ published: false  # 暂时不公开
 |  |  | 功能 |
 | :---: | :---: | :---: |
 | 数据库 | MySQL 8.4|   |
+
+
+# 能讲的点
+
+personal agent特质见henry li飞书笔记：
+持续在线always-on、主动帮助&长期跟进事务的能力 (不仅要把事办完、还要持续关注和推动进展)、长期记忆更懂你、agent core/loop所有内容、基于事件系统/消息队列/发布-订阅模式、进程间通讯、缓存、微服务架构、CI/CD测试
+
+Personal Agent有效指标：~~不看日活，不看token 消耗量~~，看托管的事务数
+
+桌面端只是连接器，真正的agent loop跑在云上，只有这样才可以随时随地交代工作，也可以连上多个设备，随时跟它联系。你不必先打开某一台电脑，才跟自己的agent说话。它会比一个做在本地的应用，扩展性更强；也正因为 agent 可以一直在线，它更容易接入到更多软件里：一个 always-on 的 agent，可以进到 Slack，进到飞书这样的 IM，也可以接管邮箱，接管 Notion。agent 脱离绑定的那一台电脑本身，才能成为真正的 always-on
+
+## 提示词构建
+一开始没有加上日期，导致问日期都是错的 (pi和claude code都加入了日期)。
+
+解决方案：system prompt中加上日期，优化system prompt构建。见[github issue 19](https://github.com/clementineyyy/pi/issues/19)
+
+
+## 云端personal agent控制本地电脑PC
+需安装本机 Companion。见[github issue 2](https://github.com/clementineyyy/pi/issues/3)
+
+
+
+## 记忆系统
+记忆系统一定要做好了，不然personal agent不懂用户
+
+## 会话持久化
+采用pi-coding-agent设计+codex的SQLite数据库快速索引。见[github issue 9](https://github.com/clementineyyy/pi/issues/9)

@@ -10,6 +10,7 @@ giscus_comments: true
 featured: true  # featured posts will be displayed on the homepage
 toc: 
   sidebar: left
+published: false  # 永远不公开
 # thumbnail: assets/img/9.jpg   # 用于显示在文章列表中的缩略图
 ---
 

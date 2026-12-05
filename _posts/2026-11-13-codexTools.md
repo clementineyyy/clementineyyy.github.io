@@ -117,13 +117,33 @@ agent可以在可用工具列表中看见某个工具，也能生成对它的调
 根据当前策略判断是否需要审批之后，再选择合适的<mark>沙箱</mark>方式运行。审批回答“这个动作要不要额外获得许可” (用户批准某个动作，不代表进程自动获得无限资源)，沙箱限制“进程能够接触哪些资源”
 
 # 返回工具调用结果
+## 返回形式
+工具调用结果被包装成ResponseInputItem::FunctionCallOutput插入input数组，input数组包含历史消息和工具结果，数组每一项可以是：
+* message：role是user/assistant/system/developer
+* function_call_output工具调用结果
+* custom_tool_call_output等等
+
+## 截断-上下文工程
 因为<mark>工具调用结果放在上下文中才能被LLM看到</mark>，~~不是直接把工具调用结果返回给LLM~~，所以要限制每次工具结果的长度，避免一份特别长的工具调用结果就占掉大量上下文空间：
 * 单个工具结果限制：工具结果写进模型返回请求体时，立即应用限长策略裁剪；把字节/token预算平分给左右两端，<mark>两头都保留、中间截断</mark>，最终输出格式：头部prefix+截断标记marker+尾部suffix；<mark>LLM后续请求再也无法通过常规历史看到完整原始结果</mark>，虽然rollout有更完整的版本，但是不会重新给LLM看到
 * 单条消息聚合预算：每轮queryLoop开始时，当即将发送给模型的那条消息里的所有旧工具调用结果完整的序列化大小 (整个请求对象包括工具调用文本结果、系统指令、工具定义等一切字段的JSON字节数)的总和超过预算 (应$\neq 15MB$)时，会根据元数据 (1个工具调用结果对应1个tool_result_metadata，可存储如openai/resource_access资源访问证据、provider、工具结果来源如文件/MCP等主机侧记录的信息)大小从大到小排序、<mark>优先裁剪占用空间最大的若干个元数据条目 (不处理tool_result纯文本内容</mark>)，一旦聚合总和回到预算内，立即停止，不动剩下的小条目；以避免一个超大结果把其他小结果都挤掉
   * 针对元数据都很小、纯文本很大，总和超过15MB的情况，只尝试裁剪元数据，不动普通文本；如果元数据全部清空后，消息整体仍然>15MB因为纯文本本身就超了，直接发送请求给LLM，不再裁剪；清空元数据不影响LLM推理，因为LLM消费的是纯文本或多模态内容项中的工具调用结果，但元数据对系统层面有影响，用于资源访问证据、来源溯源、会话恢复、审计、Guardian审批展示等
 * <mark>写入rollout的版本：不同截断阈值 (通常更宽松)，但也会截断</mark>；Rollout trace目录中的单独runtime_payload文件保留了完整的原始内容 
 
-
+## 工具跑挂之后，对话凭什么还能继续？
+虽然codex内部协议中有success字段、可被codex自己的逻辑读取，但模型能否直接读取本次工具调用结果是否成功取决于模型API (如OpenAI Responses API)是否透传此字段；LLM更可能需要从output的纯文本内容中自行判断工具调用是否成功，~~而不是依赖一个结构化的success布尔字段~~
+* 成功路径 (退出码为0)返回的是Ok(String)，不经过RespondToModel
+* 错误以工具结果形式回传，失败不会直接抛出异常中断模型推理：当工具执行返回Err(FunctionCallError::RespondToModel(message))时，codex构造一条FunctionCallOutput记入对话历史、将错误消息作为纯文本，再发给模型，模型在下一轮可以看到并据此决策；不同失败场景下返回给LLM的纯文本消息不同：
+1. 工具执行出错 (非零退出码)：命令的stdout/stderr输出作为文本
+2. 沙箱超时：超时后的部分输出作为文本
+3. 沙箱因权限不足而拒绝：输出内容作为文本
+4. 用户拒绝审批：返回"exec command rejected by user"或"patch rejected by user"
+5. 工具调用被取消：返回"tool call cancelled"
+6. 工具已激活 (重复调用)：包含"already active"的错误消息
+7. MCP工具返回is_error: true：MCP原始错误内容，保留is_error 标记
+8. MCP调用本身失败：错误消息字符串 (按字节预算截断)
+9. MCP工具被应用配置拦截：返回"MCP tool call blocked by app configuration"
+10. 搜索工具请求失败：搜索错误消息 (截断至1024字节)
 
 # codex如何并行工具调用？
 ResponsesApiRequest请求中的parallel_tool_calls字段表示支持并行，模型自己决定一次回复里返回几个tool_calls (即是否并行)。但工具能否真正并行，还受每个工具的supports_parallel_tool_calls配置限制
@@ -139,8 +159,14 @@ ResponsesApiRequest请求中的parallel_tool_calls字段表示支持并行，模
 每个工具调用完成后，产生一个独立的ResponseItem::FunctionCallOutput或 CustomToolCallOutput，携带call_id关联之前的 FunctionCall。这些输出项被收集到input数组中 (不存在message和tool_result block的嵌套关系)，下一轮请求把整个input数组发回给模型。模型通过call_id把每个结果对应到之前的tool_call
 
 
-# 长调用工具的交互
-短工具调用可以一次等待结束，但是长工具调用需要在运行中观察新输出、与交互式进程继续通信，因此不能等到进程退出再返回
+# 长工具调用的交互
+短工具调用可以一次等待结束，但是长工具调用需要在运行中观察新输出、与交互式进程继续通信，~~因此不能等到进程退出再返回~~
+
+* 非阻塞启动：进程创建/发送工具调用开始事件后立即分配process_id (后续可通过该ID继续跟进)、返回句柄，启动输出流式推送任务、后台持续读取stdout/stderr、通过broadcast广播给订阅者，将仍在运行的进程保存到ProcessStore，不等待进程退出/结束 (所有仍在运行的进程都被记录在ProcessStore中，可查询哪些终端会话正在运行Running或已退出Exited)
+* 分段返回：只等待一小段时间，在这段时间内产生的所有输出会被收集到HeadTailBuffer中 (头尾保留、中间丢弃、单进程1MB上限截断)，时间到期后，不管进程是否已经退出，都立即返回收集到的中间结果输出片段给LLM
+* 持续通信、跟进与交互：LLM/用户可以通过process_id向已经在运行的进程继续发送输入，操作前需要通过stdin_approval进行权限审查；审批通过后，输入被写入进程的stdin管道，进程可以继续读取并执行
+
+
 <div class="row mt-3">
     <div class="col-12 mt-3 mt-md-0">
         {% include figure.liquid loading="eager" path="assets/img/learningRoute/longrun.png" class="img-fluid rounded z-depth-1" %}
@@ -149,6 +175,8 @@ ResponsesApiRequest请求中的parallel_tool_calls字段表示支持并行，模
 <div class="caption">
     长工具调用的交互
 </div>
+
+
 
 # 一些常用工具
 ## Web搜索工具
@@ -190,6 +218,19 @@ Codex里内置了/skill-creator，加上用户提示词可以直接创建skill
 MCP工具暴露策略：有一系列过滤规则
 * MCP元数据层面的visibility过滤：如果MCP工具没有meta.ui.visibility元数据，默认对模型可见；如果有visibility元数据，只有显式包含"model"才可见，否则对模型隐藏
 * 如果启用搜索工具，MCP工具被设为Deferred，不放入初始列表、不会出现在模型第一轮看到的model_visible_specs中，模型只有在主动调用工具搜索Tool Search才能发现这些延迟工具；如果不启用搜索工具，那么MCP工具直接放入初始可见列表
+
+# 本地shell命令执行
+通过PTY伪终端 (Pseudo-Terminal)在本地操作系统层面直接spawn子进程，让子进程认为自己运行在一个真实终端里，通过stdin/stdout/stderr管道与进程交互，并异步非阻塞读取输出；如果shell输出太大，需要执行多层截断策略，确保shell输出不会原样塞满上下文窗口：
+
+step1. 第一次单个进程总输出进程级硬上限截断：1MB，头尾保留各50%、中间丢弃；先写头head前512KB，写满后再写尾tail后512KB，超过总容量的中间部分被直接丢弃；最终输出时如果有丢弃，会在头和尾之间插入... N bytes omitted ...标记，LLM看到的不是完整输出，而是“头段+省略标记+尾段”
+
+step2. 第二次按模型token/字节预算截断：也是头尾保留、中间截断，输出附带Exit code、Wall time、Total output lines等元数据，让LLM知道命令是否成功、运行了多久、输出行数多少；如果被截断，truncate_text会生成... N tokens truncated ...类型的标记
+
+step3. 超时处理加前缀，不改变截断逻辑：如果命令超时，会在输出最前面加上command timed out after X milliseconds，然后仍然走上面的截断流程
+
+step4. 写入模型历史时第三次按token预算截断：工具结果被写入模型可见历史时，会根据history_truncation_token_limit第三次对FunctionCallOutput的body做截断，截断后的版本才进入模型可见历史，后续模型请求只能看到这个截断版
+
+step5. 单条消息聚合预算 (同工具调用输出剪裁)：如果单条模型请求的整个JSON序列化大小超过15MB，codex才会介入裁剪 (不处理纯文本，只处理元数据)
 
 
 # 参考文献
