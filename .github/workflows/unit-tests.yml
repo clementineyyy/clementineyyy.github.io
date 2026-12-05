@@ -67,6 +67,7 @@ jobs:
         run: npm ci
 
       - name: Run style contract lint 🧷
+        if: github.repository == 'alshedivat/al-folio'
         run: npm run lint:style-contract
 
       - name: Install build prerequisites 🔧
@@ -81,6 +82,7 @@ jobs:
         run: bash test/integration_plugin_toggles.sh
 
       - name: Run distill integration test 📄
+        if: github.repository == 'alshedivat/al-folio'
         run: bash test/integration_distill.sh
 
       - name: Run bootstrap compatibility integration test 🧩
@@ -93,4 +95,5 @@ jobs:
         run: bash test/integration_css_minify.sh
 
       - name: Run new plugin integration checks 🧩
+        if: github.repository == 'alshedivat/al-folio'
         run: bash test/integration_new_plugins.sh
