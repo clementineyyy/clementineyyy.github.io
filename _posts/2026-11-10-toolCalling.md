@@ -233,12 +233,20 @@ PTC流程：用程序编排工具调用
 ## 怎么做PTC？特别适用Personal Agent
 针对每天都会发生、每次又有一点变化的工作$\rightarrow$下一次遇到相似任务时，直接复用代码/作为新的轨迹样本继续改进
 
+<div class="row mt-3">
+    <div class="col-12 mt-3 mt-md-0">
+        {% include figure.liquid loading="eager" path="assets/img/learningRoute/ptc.png" class="img-fluid rounded z-depth-1" %}
+    </div>
+</div>
+<div class="caption">
+    PTC价值和用法：代码固定规则+LLM灵活判断
+</div>
+
 ## 步骤
+可以参考[pi-codemode]()
+
 1. [类似我的Ai Coding文章中的观点](https://clementineyyy.github.io/blog/2026/aicodingMethodology/#%E4%BB%80%E4%B9%88%E9%97%AE%E9%A2%98%E6%83%85%E5%86%B5%E4%B8%8B%E4%BD%BF%E7%94%A8aillm)：将大任务分解为若干个小任务，把可预测、有固定处理逻辑的部分交给代码完成
 2. PTC执行留下的轨迹/日志记录，作为RSI (Recursive Self-Improvement递归自我改进)的输入：先收集证据，再生成候选改动 (比如合并经常一起出现、输入输出边界相同且稳定的代码为一个工具)，使用历史输入回放，最后用evals和小范围发布确认改动提升了质量
-
-## 参考架构
-pi-codemode
 
 
 
