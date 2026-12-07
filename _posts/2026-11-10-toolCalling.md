@@ -181,7 +181,8 @@ MCP工作流程：
 | 怎么暴露工具？ | 请求体tools字段存储模型直接可见的工具；若需要调用其他工具，则采用tool_search工具来搜索发现并保留工具定义在<u>input数组</u>中 | 请求体tools字段存储经规则过滤后模型可直接调用的工具；若需要调用其他工具，则采用<mark>延迟加载</mark>ToolSearchTool工具来搜索发现并将工具定义加入<u>请求体tools字段</u> | 根据一系列规则筛选工具，将其与system message累计的历史增量做差分增量声明，与历史system message总结出完整工具列表供LLM调用；LLM可工具搜索发现system message之外的工具并将其加入toolsAdded和<u>system message</u>中 |
 | 决定是否调用工具、调用什么工具 | tool_choice参数+提示词+LLM自行判定 | tool_choice参数+提示词+LLM自行判定 | 提示词+LLM自行判定 |
 | 工具可见但拒绝执行的拦截机制 | Guardian策略审批和用户交互式审批 | hasPermissionsToUseTool：运行时权限检查 | 默认不实现beforeToolCall钩子接口，需要开发者自行实现；因此默认工具一旦可见，模型就能看到并生成调用 |
-| 工具并行执行的实现 | 实际由读写锁来控制 | 工具分成并行分组和串行分组，由Python中的asyncio.gather或JavaScript中的Promise.all来控制并行 | 任务调度器scheduler+allSettled连接策略等待全部完成才汇总返回+每个tool_call一个独立任务、独立运行 |
+| 工具并行执行调度 | 实际由读写锁来控制 | 工具分成并行分组和串行分组，由Python中的asyncio.gather或JavaScript中的Promise.all来控制并行 | 任务调度器scheduler+allSettled连接策略等待全部完成才汇总返回+每个tool_call一个独立任务、独立运行 |
+| 工具并行写避免冲突方式 | 无，后写入的会覆盖先写入的或者第二个patch因上下文行不匹配而失败 | <u>比较文件修改时间戳和内容</u>，如果文件自上次读取后被其他进程或工具修改，会拒绝写入并抛出错误 | <u>队列，同一文件的写操作必须排队等待前一个完成后才执行</u> |
 | 工具调用结果返回截断方式 | 单个工具结果限制 (<u>两头都保留、中间截断；无完整路径暂存</u>)+单条消息聚合预算 (<u>只针对元数据</u>) | 单个工具结果限制 (<u>仅从前往后截断；有完整路径暂存可回看</u>)+单条消息聚合预算 (<u>针对完整工具调用结果</u>) | 仅单个工具结果限制 (<u>根据不同工具调用，选择从前往后/从后往前截断；有完整路径暂存可回看</u>) |
 | 工具调用结果返回截断持久化存储 | rollout保存的工具调用结果也经过截断，但比返回给LLM的截断规则更宽松，<u>Rollout trace目录中的单独runtime_payload文件保留了完整的原始内容</u> | transcript保留的工具调用结果和发给LLM的请求体记录的工具调用结果一致 | 持久化到jsonl中的是截断后的结果，与发给LLM的请求一致 | 
 | 工具调用结果返回形式 | 每个工具调用完成后，产生一个独立的ResponseItem::FunctionCallOutput追加到input数组后面返回给LLM (不会嵌套在一个返回消息中)；工具调用结果的顺序和工具调用请求的顺序保持一致 (FuturesOrdered保证) | <u>多个tool_result block存放在同一个message中</u>，添加到上下文后面返回给LLM；<u>工具调用结果的顺序和工具调用请求的顺序不必保持一致</u> | 工具调用结果按照toolCallId调用的顺序，独立追加在上下文后面 (不会嵌套在一个返回消息中)，即<u>工具调用结果的顺序和工具调用请求的顺序保持一致</u> |

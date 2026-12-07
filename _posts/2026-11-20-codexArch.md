@@ -103,12 +103,12 @@ LLM的assistant message被当作Markdown来渲染，但这只是客户端显示�
 codex会<mark>根据配置和模型服务能力选择压缩方式：启用token预算策略时，达到预算后直接建立新窗口，不再生成摘要；否则，服务端支持远程压缩就交给服务端处理，不支持才使用本地普通模型API总结</mark> (仍过模型生成摘要，只是不依赖服务端专门的compaction接口)
 
 摘要总结做法：
-* 先把完整历史克隆出来 (包含所有工具调用结果、图片等，~~没有预先按大小剔除~~)，作为prompt发给LLM生成摘要；只有当LLM请求本身因ContextWindowExceeded失败时，才会从历史头部移除最旧的item重试 (~~压缩前不会专门为了避免OOM而预先剔除大工具调用结果或图片~~)；在构造最终紧凑历史时，从后往前选user messages，只保留文本部分，会对非纯文本内容 (含图片、音频等)做token预算截断，多媒体被丢弃
+* 先把完整历史克隆出来 (包含所有工具调用结果、图片等，~~没有预先按大小剔除~~)，作为prompt发给LLM生成摘要；只有当LLM请求本身因ContextWindowExceeded失败时，才会从历史头部移除最旧的item重试 (~~压缩前不会专门为了避免OOM而预先剔除大工具调用结果或图片~~)；在构造最终紧凑历史时，从后往前选user messages，只保留文本部分，会对非纯文本内容 (含图片、音频等)做token预算截断，多媒体被丢弃$\rightarrow$<mark>所以助手回复Assistant Message、工具调用输出FunctionCallOutput、中间turn事件等非用户、非保留类型的消息，会被LLM浓缩进摘要文本、不再以原始完整形式出现在新历史中</mark>
 * <mark>压缩使用主对话的同一个模型 (这样可以复用Prompt Cache，命中缓存来省钱并加快推理速度)</mark>
 * 压缩后发给LLM的历史只保留：
   * system prompt
   * 按token预算COMPACT_USER_MESSAGE_MAX_TOKENS限制从后往前保留选定的最近用户消息
-  * 新生成的压缩摘要CompactionSummary
+  * 新生成的压缩摘要CompactionSummary：第一次产生的摘要作为ResponseItem保留在历史中，第二次压缩时会被clone_history读到，但代码通过insert_initial_context_before_last_real_user_or_summary把摘要当作上下文边界处理，倾向于保留摘要作为窗口分界点，~~而不是把它当作普通文本再次塞进模型重新总结~~
   * 世界状态 (skill指令、base instructions、环境上下文、项目规范、最近修改的文件等)，插入到摘要前后
   * 保留的待处理agent邮件，受MAX_RETAINED_AGENT_MESSAGE_TOKENS限制
   * ~~具体的文件读取历史 (Read/Bash/Grep/Glob/WebFetch/WebSearch/Edit/Write的工具调用结果)不会被恢复~~：模型压缩后看到的只是摘要，如果摘要里没提到具体文件路径或内容，模型需要重新读文件
@@ -228,6 +228,9 @@ step4. 顺序回放这些rollout项、重建状态，包括：
 * 新thread是独立的rollout文件，首行是它自己的SessionMeta，标识新的thread_id和session_id
 * 后面紧跟的是截取到分叉点之前的历史项，~~旧thread在分叉后产生的内容不会自动出现在新thread的rollout中~~
 
+## 会话如何删除？
+* 删除会话时会把对应的rollout日志文件、SQLite线程元数据行、按thread_id建立的线程/文件名称索引等一并删除，防止会话增多无限占用磁盘空间；但是并不是所有会话都能随时删除，如果该会话的历史记录被其他会话引用 (例如另一个thread是从它fork出来的，且子thread的rollout中有history_base指向父thread的某个rollout文件)，删除会被拒绝
+* 归档archive：只是把rollout文件从sessions/目录移动到archived_sessions/目录，文件不会被删除，只是不再出现在活跃会话列表中
 
 # 记忆系统
 ## 记忆存储结构

@@ -149,6 +149,7 @@ agent可以在可用工具列表中看见某个工具，也能生成对它的调
 ResponsesApiRequest请求中的parallel_tool_calls字段表示支持并行，模型自己决定一次回复里返回几个tool_calls (即是否并行)。但工具能否真正并行，还受每个工具的supports_parallel_tool_calls配置限制
 
 ## 具体实现并行
+### 工具并行执行调度
 文件：codex-rs/core/src/tools/parallel.rs
 
 每个tool call被tokio::spawn成独立异步任务，在不同的tokio task里并发调度，通过一个RwLock做并发管控，执行完释放锁，后续工具可进入 (工具能否并行，由工具注册时的声明决定，存在是否允许并行字段/方法)：
@@ -158,6 +159,10 @@ ResponsesApiRequest请求中的parallel_tool_calls字段表示支持并行，模
 
 每个工具调用完成后，产生一个独立的ResponseItem::FunctionCallOutput或 CustomToolCallOutput，携带call_id关联之前的 FunctionCall。这些输出项被收集到input数组中 (不存在message和tool_result block的嵌套关系)，下一轮请求把整个input数组发回给模型。模型通过call_id把每个结果对应到之前的tool_call
 
+### 无避免并行写冲突
+~~并没有针对同一文件并发写入的专门保护机制~~，parallel_execution的RwLock只控制工具调用分发层面的并发 (支持并行的工具获取读锁，不支持并行的获取写锁；这个锁只管能否同时进入工具执行，~~完全不管两个正在并行执行的工具之间是否操作同一文件)，不检测业务层面的文件冲突~~；两个并行的apply_patch调用如果针对同一文件，都会独立读取文件、独立计算新内容、独立写回：
+* 如果两个patch的上下文行context lines都能匹配到当前文件内容，两个都会成功写入，后写入的覆盖先写入的，先写入的修改会丢失
+* 如果第一个patch已经修改了文件，第二个patch的上下文行可能不再匹配，导致ComputeReplacements错误，patch失败返回报错
 
 # 长工具调用的交互
 短工具调用可以一次等待结束，但是长工具调用需要在运行中观察新输出、与交互式进程继续通信，~~因此不能等到进程退出再返回~~

@@ -165,7 +165,7 @@ system prompt~~不是一个静态的文本文件~~，它是动态组装的，由
 * memory extraction prompt：限制工具集合与回合策略，~~不是简单地说“帮我提取记忆”、让模型自由发挥~~，而是明确限制：可用工具只有Read/Grep/Glob/只读Bash/Edit/Write，不允许MCP、Agent、可写 Bash，要先并行读、再并行写，只能使用最近若干消息，禁止再去读源码验证
 
 
-# 压缩/compact
+## 压缩/compact
 <mark>claude code压缩的精髓在于不仅高效利用上下文窗口，还让LLM可以顺利接着上下文继续工作</mark>，~~而不是因为上下文被砍掉了，模型就忘了之前的事情、重新开始~~，<mark>丝滑到仿佛从来没有压缩过</mark>；所以压缩的目标不是“把上下文压得越小越好”，而是“在不丢失重要信息的前提下，把上下文压到足够小，让模型能顺利继续工作”
 
 压缩是自动触发的，<mark>每个turn开始之前都检查1次下面的步骤</mark>，在但不会在每一轮都压缩一次 (因为压缩本身也要烧token调一次模型做摘要，能不压就不压)；还有标志位State.hasAttemptedReactiveCompact<mark>防止同一轮内反复压</mark>，一次压完还是塞不下，就别再压第二次了，避免陷入“压缩 → 还是塞不下 → 再压”的死循环，新一轮开始时这个标志会被重置；压缩流程如下 (压缩代价逐步升高，前3步都是0 API开销，最后2步二选一执行)：
@@ -211,20 +211,23 @@ step5. :star:全量摘要：绝对阈值触发自动压缩，<mark>触发阈值 
     * 枚举所有用户消息：摘要里必须把所有不是tool result的用户消息列出来，因为用户在对话中可能在第30轮的时候改了一次需求、在第80轮的时候提了一个新约束、在第150轮的时候说之前那个方向放弃吧，这些信号是任务方向变化的关键，摘要里丢了一个，agent接下来可能就走偏了
     * 用最细的颗粒度描述agent当前正在做什么：为了提醒agent刚刚在做什么，避免重新探索一遍上下文，浪费token和时间
   * 递归守卫：摘要任务本质上也是开了一个子agent去调模型生成摘要，这个子agent自己也要消耗token，~~但不会因为消耗多了又触发auto-compact，进入死循环~~，因为源码限制此时不触发子agent压缩
-  * 压缩后的四段式结构：
-    * 边界标记：一个特殊消息，记录这次压缩是自动还是手动、压缩前token是多少、最后一条消息的ID，等于打个时间戳
-    * 摘要消息：主要内容
-    * 附件：包括最近读过的文件、当前的计划文件、激活的技能、正在运行的异步任务状态等，是后面另外的恢复通道
-    * hook结果：用户配置的hooks在压缩时也会执行，结果一并注入
   * 对于coding agent来说，“改了哪些文件”是至关重要的信息，claude code的摘要里还维护一个跨压缩累积的文件清单：<mark>LLM在生成新摘要时可以读取旧摘要中已经记录的文件列表，并在新摘要中保留、更新或追加，这形成了一种通过自然语言摘要跨压缩累积的文件信息</mark>，但它不是结构化的数据库或列表，<mark>依赖LLM的摘要质量 (这不是最可靠来源，因为可能被LLM遗漏/压缩丢失；除此之外还有独立的fileHistory系统</mark>)
   * 还有一个<mark>熔断器机制：如果全量摘要连续失败3次 (比如因为API超时)，系统会自动放弃、完全停发该会话的autocompact请求</mark>，~~不会无限重试&请求API~~，防止一个失败的压缩操作拖垮整个agent，避免一些不可恢复的大小超限反复徒劳请求并浪费大量API额度
 * 替换旧消息来接上之前的对话：把压缩边界之前的所有消息删掉、替换为刚才生成的摘要，清空各种缓存，同时插入一条边界标记消息，记录压缩前的token数，方便后续追踪
   * 摘要开头告诉模型它不是从头开始的，它是接着干的，让模型顺着摘要的Current Work往下接活
   * 摘要的末尾还会带一个transcript文件路径，如果模型需要查之前对话里的某个具体代码片段或者细节，可以读这个文件兜底
   * <mark>被压缩的旧消息行完整保留在.jsonl文件中，不会被物理删除</mark>，因为文件是append-only的，只是在会话中不可见了
-* <mark>压缩后主动恢复最重要的上下文</mark>：包括文件内容、记忆文件如CLAUDE.md文件、异步任务的状态如子agent/子任务状态 (压缩时必须保住，不然主agent醒来后不知道子任务进展到哪了)：
-  * 获取并重新添加刚刚通过FileReadTool查看并且还没丢掉缓存的文件 (带截断上限):从文件状态缓存中找出最近访问read过的文件，按最后访问时间排序，挑选最多5个、每个文件最多塞5k token、总共不超过50K Token的文件内容重新注入
+* <mark>压缩后主动恢复最重要的上下文</mark>：包括文件内容、记忆文件如CLAUDE.md文件、异步任务的状态如子agent/子任务状态、重新声明所有工具能力、skills和MCP指令 (压缩时必须保住，不然主agent醒来后不知道子任务进展到哪了；compact后，模型的tool schema和MCP工具描述都被清空了)：
+  * 基于压缩前readFileState保存的文件状态，获取并重新添加刚刚通过FileReadTool查看并且还没丢掉缓存的文件 (带截断上限):从文件状态缓存中找出最近访问read过的文件，按最后访问时间排序，挑选最多5个、每个文件最多塞5k token、总共不超过50K Token的文件内容重新注入 (可能包含CLAUDE.md如果它被读过)
   * 重新加入之前仍在进行中的Plan/Skill：同时恢复不超过25K token的活跃的Skill；<mark>如果不恢复，模型的第一反应就是重新读一下文件，白白浪费一轮工具调用，主动恢复最近的文件内容，可以让模型无缝继续工作，体验上几乎感觉不到压缩发生过</mark>
+* 所以压缩后LLM看到的上下文是四段式结构，(系统提示词system prompt在调用API前统一加上，放在上下文最前面)：
+  * compact boundary边界标记：一个特殊消息标明这里发生了压缩，记录这次压缩是自动还是手动、压缩前token是多少、最后一条消息的ID，等于打个时间戳
+  * 摘要消息：主要内容
+  * 保留消息：在自动/手动的普通compact中通常为空 (消息全部被转换成了摘要，没有任何一条原始消息被保留下来独立出现在后续上下文中)，~~仅手动执行compact并选择部分压缩partial compact时才会保留部分消息 (未被调用、不可用)~~
+    * ~~direction === 'from'保留较早的消息、摘要化较新的消息，这样可以保留prompt cache、让早期的system prompt和上下文不变；可能第一次摘要会被保留在messagesToKeep中、与新summary共存、出现多个boundary/summary~~
+    * ~~direction === 'up_to'摘要化较早的消息、保留较新的消息，prompt cache会失效，因为summary会插在保留消息前面~~
+  * 追加补充上下文附件：包括最近读过的文件、当前的计划文件、激活的技能、正在运行的异步任务状态等，是后面另外的恢复通道
+  * session start hooks结果：在压缩后重新运行session start hooks，这些hook可能会重新注入CLAUDE.md文件、系统提醒等上下文
   
 
 ## 手动压缩和自动压缩的区别
@@ -235,9 +238,9 @@ step5. :star:全量摘要：绝对阈值触发自动压缩，<mark>触发阈值 
 
 
 # 会话持久化
-一句话总结：每个会话对应一个独立的JSONL文件作为主transcript，每条消息携带parentUuid形成链式链表；写入时通过appendEntry分流到主transcript/subagent transcript并异步批量落盘，会话级元数据缓存后在退出前回写；恢复时通过沿parentUuid从叶子回溯重建对话链，并把元数据、工作区、代理模式等状态回灌到新进程，让用户能无缝继续之前的对话
+一句话总结：每个会话对应一个独立的append-only JSONL文件作为主transcript，每条消息携带parentUuid形成链式链表；写入时通过appendEntry分流到主transcript/subagent transcript并异步批量落盘，会话级元数据缓存后在退出前回写；恢复时通过沿parentUuid从叶子回溯重建对话链，并把元数据、工作区、代理模式等状态回灌到新进程，让用户能无缝继续之前的对话
 
-持久化的内容是对话消息和会话级元数据 (比如标题、tag、模式、工作区状态等)，存在同一个JSONL文件里：
+持久化的内容是user/assistant/attachment/system对话消息和会话级元数据 (比如标题、tag、模式、工作区状态等)，存在同一个JSONL文件里：
 * 对于用户发送的文件，完整内容进入JSONL的前提是：文件大小默认$\le$.256KB而且不是PDF或者PDF页数$\le$.10页，超过这个限制的PDF文件会被完全跳过、不进入JSONL；如果文件不是PDF而且大小超过256KB，那么完全不进入JSONL；超过10页的大PDF只会记录引用而不记录完整内容；如果文件大小在256KB限制内，但读取时token超限，那么会截断到前2000行并标记truncated: true提示模型内容不完整；
 * 对于Agent工具编辑的文件：完整内容在File History文件系统，JSONL只存路径引用即路径→备份版本的映射、不记录文件完整内容
 
@@ -248,14 +251,14 @@ step5. :star:全量摘要：绝对阈值触发自动压缩，<mark>触发阈值 
     </div>
 </div>
 <div class="caption">
-    claude code会话持久化的架构设计
+    claude code会话持久化的架构设计：
 </div>
 
 ## 物理存储结构：transcript核心
 把transcript当成事件流日志，保留真正影响上下文重建的消息、把高频UI状态从持久化层排除
 
 ### 主transcript和subagent transcript
-主transcript的命名方式是{sessionId}.jsonl，是当前会话session的主对话记录文件 (<mark>每个session对应一个独立的主transcript</mark>)，格式为JSONL，每行一个JSON entry称为transcript message；主transcript同时承载对话消息和会话级元数据 (具体条目见sessionStorage.ts，只写入主transcript而不写入subagent transcript)，所以每行的JSON entry是对话消息或会话级元数据：
+主transcript的命名方式是{sessionId}.jsonl，是当前会话session的主对话记录文件 (<mark>每个session对应一个独立的主transcript/jsonl</mark>)，格式为JSONL，每行一个JSON entry称为transcript message；主transcript同时承载对话消息和会话级元数据 (具体条目见sessionStorage.ts，只写入主transcript而不写入subagent transcript)，所以每行的JSON entry是对话消息或会话级元数据：
 
 <div class="row mt-3">
     <div class="col-12 mt-3 mt-md-0">
@@ -266,7 +269,17 @@ step5. :star:全量摘要：绝对阈值触发自动压缩，<mark>触发阈值 
     对话消息的类型和含义，它们被打上当前sessionId、cwd、gitBranch等session-stamp，写入主transcript
 </div>
 
-subagent transcript是由AgentTool产生的子代理subagent独立对话记录文件，不和主transcript混写，而是单独sidechain文件；subagent transcript主要承载子代理的对话消息，不承载会话级元数据
+subagent sidechain transcript是由AgentTool产生的子代理subagent独立对话记录文件，不和主transcript混写，而是单独sidechain文件、每个agent独立.jsonl；subagent transcript主要承载子代理的对话消息，不承载会话级元数据，用于fork/teammate/subagent的恢复
+
+### 元数据持久化
+元数据和正文一样，依然写回transcript：metadata会被周期性重挂到transcript尾部；原因是因为系统有两种读取方式：
+* 完整恢复：读取transcript全量内容
+* lite列表读取：只读头尾窗口，快速展示session列表、title、tag、firstPrompt；如果title/tag太早写进transcript，后面会被越来越长的对话挤出tail window，列表页就看不到它们，所以它必须反复重挂到EOF
+
+用reAppendSessionMetadata()来实现，先从tail吸收外部SDK改过的新title/tag，避免本地缓存把它覆盖回旧值，然后再append；该机制的意义在于：
+* 让渐进式session列表加载能从tail快速读到关键metadata
+* 让resume后尚未发送新消息的session，也能在退出时把metadata落盘
+* 兼容外部SDK/其他进程对title、tag的修改
 
 ### transcript存储路径
 transcript路径不是固定死的，而是依赖sessionProjectDir和当前sessionId (switchSession原子性同时改sessionId和sessionProjectDir，两者不能分离)，同一个会话在resume/branch/switch后仍能落到正确目录：
@@ -287,20 +300,10 @@ step2. insertMessageChain构造条目并调用真正的分流器/持久化系统
   * sidechain又必须允许继承消息重复出现，否则fork/subagent恢复时会丢掉继承来的父上下文
   * UUID是每条消息TranscriptMessage和每个会话/子代理的唯一标识字符串，<mark>消息间靠parentUuid构成对话链</mark>：在insertMessageChain中，每条新消息的parentUuid会被设置为前一条参与链的消息的uuid，从而在JSONL中形成一条可回溯的对话链。加载时buildConversationChain会沿parentUuid从叶子消息回溯到根，重建完整对话顺序。因为并行工具调用会产生多个tool_use block，对应不同的assitant message，单链表回溯会丢失兄弟块和对应的tool_result，因此还有recoverOrphanedParallelToolResults做读取后的补齐：按message.id分组，把off-chain的兄弟节点和tool_result放回链中。
 
-step3. 底层异步批量flush：分流后，条目~~并不会立即落盘，也不是每来一条就同步writeFile~~，而是先进入内存队列，100ms后由drainWriteQueue()合并多行、批量入盘。好处就是追加简单、崩溃恢复容易、不要求每次都重写整份 transcript (<mark>追加传入，已写入transcript的旧消息不会被后续新消息修改</mark>)
-
-### 元数据持久化
-元数据依然写回transcript：metadata会被周期性重挂到transcript尾部；原因是因为系统有两种读取方式：
-* 完整恢复：读取transcript全量内容
-* lite列表读取：只读头尾窗口，快速展示session列表、title、tag、firstPrompt；如果title/tag太早写进transcript，后面会被越来越长的对话挤出tail window，列表页就看不到它们，所以它必须反复重挂到EOF
-
-用reAppendSessionMetadata()来实现，先从tail吸收外部SDK改过的新title/tag，避免本地缓存把它覆盖回旧值，然后再append；该机制的意义在于：
-* 让渐进式session列表加载能从tail快速读到关键metadata
-* 让resume后尚未发送新消息的session，也能在退出时把metadata落盘
-* 兼容外部SDK/其他进程对title、tag的修改
+step3. 底层异步批量flush：分流后，条目~~并不会立即落盘，也不是每来一条就同步writeFile~~，而是先进入内存队列，100ms后由drainWriteQueue()合并多行、批量入盘。好处就是追加简单、崩溃恢复容易、不要求每次都重写整份transcript (<mark>追加传入，已写入transcript的旧消息不会被后续新消息修改</mark>)
 
 ### 主transcript的远端ingress副本 (可选)
-主transcript不是只有本地文件，还有远端ingress副本 (subagent transcript没有远端ingress副本)。主transcript message在本地append的同时，还可以增量发到远端ingress。<mark>远端ingress不是默认启动的，需要配置条件，因此默认情况下，transcript只落盘到本地.jsonl，不会自动同步到远端</mark>；远端ingress副本是为了解决本地transcript不可用的场景——换机器、本地文件丢失/损坏、或者会话本身在远端守护进程中运行
+主transcript不是只有本地文件，还有远端ingress副本作为主transcript的远端append链/可回灌的增量副本，用于hydrate和跨进程恢复 (subagent transcript没有远端ingress副本)。主transcript message在本地append的同时，还可以增量发到远端ingress。<mark>远端ingress不是默认启动的，需要配置条件，因此默认情况下，transcript只落盘到本地.jsonl，不会自动同步到远端</mark>；远端ingress副本是为了解决本地transcript不可用的场景——换机器、本地文件丢失/损坏、或者会话本身在远端守护进程中运行
 
 远端ingress逻辑：
 * 每次put一条entry
@@ -320,31 +323,39 @@ step3. 底层异步批量flush：分流后，条目~~并不会立即落盘，也
 
 step1. 单链回溯：从叶子消息leaf出发，沿parentUuid一路向上回溯到根，再反转；这一步只保留一条主干路径，会丢失兄弟节点
 
-step2. 因为单链回溯会丢弃并行的assistant块和对应的tool_result (N个并行的tool_use会产生N条assistant消息)，系统做读取后补齐使每个tool_result紧跟在其tool_use之后
+step2. 因为单链回溯会丢弃并行的assistant块和对应的tool_result (N个并行的tool_use会产生N条assistant消息,tool_result分别挂到不同assistant block上，单纯按单parent链逆推，只会保留其中一支)，系统做读取后补齐使每个tool_result紧跟在其tool_use之后
 
 
 ## 会话如何恢复&切换/resume
 恢复完整历史链resume a session，<mark>在一个活跃的会话内部，切换到另一个不同的会话记录session</mark>
-step1. 从磁盘加载旧消息和元数据，沿parentUuid重建对话链
+step1. 日志加载&元数据恢复：从磁盘加载旧消息和元数据，沿parentUuid重建对话链；如果某段消息被snip掉了，但幸存消息的parentUuid仍然指向被删区间中的某条消息，那么会沿着被删消息自己的parentUuid继续向前走，直到找到仍然存在的祖先，再把幸存消息挂回去 (如果只删除不重连，恢复链会直接断)
 
-step2. switchSession改变内存sessionId和sessionProjectDir (原子操作，两者同步修改)，getTranscriptPath()现在指向旧.jsonl
+step2. 链路修复：switchSession改变内存sessionId和sessionProjectDir (原子操作，两者同步修改)，getTranscriptPath()现在指向旧.jsonl
 
 step3. 把旧文件里的title/tag/agent/mode等读入Project内存缓存，清理干净project.sessionFile，使其为null
 
 step4. :star:adoptResumedSessionFile把当前持久化目标绑定到旧transcript，然后立刻用reAppendSessionMetadata重挂metadata (把内存缓存中的元数据追加写入该旧transcript文件的尾部)；解决了用户resume了旧session，改了标题或其他metadata但还没发新消息就退出，导致丢失元数据修改 (因为元数据设计为缓存先行，退出前统一回写，不会立即写盘,避免产生只有元数据的空文件)的问题
 
+step5. UI重新接管：恢复sessionId、asciicast录制文件名、cost tracker、agent identity、session metadata cache、worktree状态、context collapse持久化状态、最终REPL初始消息集
+
 ## 会话如何分支
 不支持分支
 
+## 会话如何删除
+* 用户/clear主动删除/清空会话不会删除磁盘上的日志文件：旧会话的.jsonl文件仍然保留，甚至依然可以用claude --resume \<oldSessionId\>恢复它
+* 磁盘空间控制靠后台按时间自动清理~~而非手动删除~~：有定期后台清理机制，默认保留30天，用于删除错误日志、MCP日志、项目目录下过期的会话日志、文件历史备份等，防止磁盘被无限占用
+
 
 # 记忆系统
-~~与传统的“用向量数据库，把记忆存成embedding，每次对话时做相似度检索”不同~~
+~~与传统的“用向量数据库，把记忆存成embedding，每次对话时做相似度检索”不同、不是黑盒数据库~~；文件系统上可读写的Markdown文件的好处在于：
+1. 透明：所有记忆是磁盘上的.md文件，用户可以直接cat查看
+2. 可治理：四层memory (Auto/Session/Agent/Team)各自有独立开关
 
 idea：不堆复杂度，把已经成熟的简单组件 (文件系统+LLM)组合出比花哨方案更好用的东西
 
 ## 静态CLAUDE.md文件
 ### 6层架构
-因为规则来源不同、可见范围不同、生效范围不同，因此不能全放进一个CLAUDE.md文件中；6层架构中的md文件可以相互引用@，这样就不用复制内容了，只需要在加载的时候自动把那个文件的内容读进来拼上
+因为规则来源不同、可见范围不同、生效范围不同，因此不能全放进一个CLAUDE.md文件中；6层架构中的md文件可以相互引用@，这样就不用复制内容了，只需要在加载的时候自动把那个文件的内容读进来拼上 (CLAUDE.md支持@include \<path\>引入外部文件，但有硬上限保护MAX_INCLUDE_DEPTH = 5，阻止恶意CLAUDE.md通过嵌套@include构造无限递归导致进程崩溃)
 
 <div class="row mt-3">
     <div class="col-12 mt-3 mt-md-0">

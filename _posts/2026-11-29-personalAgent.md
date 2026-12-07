@@ -30,7 +30,7 @@ npm run start --workspace=pi-personal-agent
 
 |  |  | 功能 |
 | :---: | :---: | :---: |
-| 数据库 | MySQL 8.4|   |
+| 数据库 | MySQL 8.4|  似乎不再用了？会话持久化用的是SQLite |
 
 
 # 能讲的点
@@ -41,6 +41,8 @@ personal agent特质见henry li飞书笔记：
 Personal Agent有效指标：~~不看日活，不看token 消耗量~~，看托管的事务数
 
 桌面端只是连接器，真正的agent loop跑在云上，只有这样才可以随时随地交代工作，也可以连上多个设备，随时跟它联系。你不必先打开某一台电脑，才跟自己的agent说话。它会比一个做在本地的应用，扩展性更强；也正因为 agent 可以一直在线，它更容易接入到更多软件里：一个 always-on 的 agent，可以进到 Slack，进到飞书这样的 IM，也可以接管邮箱，接管 Notion。agent 脱离绑定的那一台电脑本身，才能成为真正的 always-on
+
+没改动的部分可以按照Pi的设计来回答/写
 
 ## 提示词构建
 一开始没有加上日期，导致问日期都是错的 (pi和claude code都加入了日期)。
@@ -58,3 +60,9 @@ Personal Agent有效指标：~~不看日活，不看token 消耗量~~，看托�
 
 ## 会话持久化
 采用pi-coding-agent设计+codex的SQLite数据库快速索引。见[github issue 9](https://github.com/clementineyyy/pi/issues/9)
+
+## 长任务处理
+在 Pi 里不是一个单一功能，而是多层机制叠加的结果；具体见[长任务处理可讲的点](https://www.cnblogs.com/informatics/articles/22755039#11-%E5%85%AD%E5%B1%82%E6%9C%BA%E5%88%B6%E6%80%BB%E8%A7%88)
+
+## 计算、显示并优化缓存命中率
+具体见[Prompt cache可讲的点](https://www.cnblogs.com/informatics/articles/22755067)
