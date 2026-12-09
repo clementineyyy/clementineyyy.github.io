@@ -34,15 +34,52 @@ npm run start --workspace=pi-personal-agent
 
 
 # 能讲的点
+## 持续在线always-on
+无论用手机还是电脑，通过聊天软件还是网页与Agent对话，你都在延续同一段交流，无需为不同话题或任务反复创建、切换会话。它保留当前讨论、近期消息和进行中任务的短期上下文，也持续整理你的偏好、项目背景和历史决定等长期记忆。切换话题、隔天回来或收到主动提醒时，都可以接着聊；后台任务的进度和结果也会回到这里
 
-personal agent特质见henry li飞书笔记：
-持续在线always-on、主动帮助&长期跟进事务的能力 (不仅要把事办完、还要持续关注和推动进展)、长期记忆更懂你、agent core/loop所有内容、基于事件系统/消息队列/发布-订阅模式、进程间通讯、缓存、微服务架构、CI/CD测试
+让agent运行在云端服务器上来解决这个问题，[github issue 3](https://github.com/clementineyyy/pi/issues/3)；可以操作本地PC，[github issue 18](https://github.com/clementineyyy/pi/issues/18)
 
-Personal Agent有效指标：~~不看日活，不看token 消耗量~~，看托管的事务数
+## 任务执行时仍可对话
+在资料研究、代码测试或文件处理期间继续提问、补充条件、调整优先级或取消任务，无须等上一项任务完成
 
-桌面端只是连接器，真正的agent loop跑在云上，只有这样才可以随时随地交代工作，也可以连上多个设备，随时跟它联系。你不必先打开某一台电脑，才跟自己的agent说话。它会比一个做在本地的应用，扩展性更强；也正因为 agent 可以一直在线，它更容易接入到更多软件里：一个 always-on 的 agent，可以进到 Slack，进到飞书这样的 IM，也可以接管邮箱，接管 Notion。agent 脱离绑定的那一台电脑本身，才能成为真正的 always-on
+待解决，见[github issue 39](https://github.com/clementineyyy/pi/issues/39)；pi已有steering插队/follow-up排队追加消息设计，或者也可以使用dsh 主agent和subagent分开的设计，或者“和你持续保持沟通对话交流的 Agent 被我称为 Frontdesk Agent，简称为 Main Agent。临时被创建出来的、后台 Agent 被我称为 Executor Agent。Main Agent 可以通过文字或者实时语音与用户沟通，同时通过类似 spawn_subagent、 send_message 等工具创建、指挥 Executor Agent 工作”
 
-没改动的部分可以按照Pi的设计来回答/写
+## 主动帮助&服务
+不仅要把事办完、还要持续关注和推动进展：围绕你关注的项目、日程和历史聊天记录，Agent 可以按约定跟踪软件更新、文档变化或待办进展，也可以在你允许的范围内主动发现相关变化。例如，你关注的开源项目发布新版本后，它会结合你的使用情况判断影响，再决定是否提醒。提醒的内容、时间和频率可以根据你的反馈调整，没有值得关注的变化时，也可以保持安静。
+
+### Agent 唤醒来源
+Agent 的唤醒来源包括：​
+* 用户消息：新的委托、补充说明，以及对待确认事项的回复。​
+* 主动服务（Proactive）：​
+  * Heartbeat：每 30 或 60 分钟检查待办、近期聊天和 follow-up，按用户时区在夜间降低频次。​
+  * 定时任务：到达明确约定的时间，例如每周五整理项目进展。​
+  * 外部订阅：GitHub Repo 出现新 PR、商品价格变化、关注的公司发布财报，或股票波动超过设定阈值。​
+* 内部续接：Executor Agent 完成任务、异步工具返回、后台任务结束，或等待的执行环境已经就绪。​
+
+用户消息和主动服务可以启动任务，也可以恢复已有工作；内部续接事件则让已开始的工作继续执行。外部订阅可以由 Webhook 推送，也可以由程序轮询，并不需要每次检查都调用模型。​
+​
+你知道吗——Heartbeat 与定时任务有什么区别？​
+定时任务通常带着明确指令，例如“周五下午生成周报”；Heartbeat 则定期检查“现在有没有值得推进的事情”。这里每 30 或 60 分钟、夜间降频是本文方案的调度选择，并非所有 Personal Agent 的固定配置。检查结果也可以是无需行动，不必每次都给你发消息。​
+除了周期检查和定时执行，主动服务还应响应外部事件，例如 GitHub/GitLab 更新、商品价格变化或股票异动。​
+​
+
+
+
+有点像定时任务但是未测试：[github issue 2](https://github.com/clementineyyy/pi/issues/2)
+
+## 任务持续推进
+长期跟进事务：可以同时交办多项研究、整理和跟踪任务。关闭聊天或暂时离线后，云端任务仍会在授权范围内按约定执行；需要等待新材料或外部事件时，系统保存进度，条件满足后再继续。回来后，你可以查看结果、接着讨论，或安排后续工作。依赖本地电脑的操作，则需要等那台电脑在线时才能执行
+
+解法：云端personal agent控制本地电脑PC
+已安装本机和云服务器 Companion。见[github issue 2](https://github.com/clementineyyy/pi/issues/3)
+* 桌面端只是连接器，真正的agent loop跑在云上，只有这样才可以随时随地交代工作，也可以连上多个设备，随时跟它联系。你不必先打开某一台电脑，才跟自己的agent说话。它会比一个做在本地的应用，扩展性更强；也正因为 agent 可以一直在线，它更容易接入到更多软件里：一个 always-on 的 agent，可以进到 Slack，进到飞书这样的 IM，也可以接管邮箱，接管 Notion。agent 脱离绑定的那一台电脑本身，才能成为真正的 always-on
+* 同1个任务，来了1个新事件/变更（比如说git pull request/消息通知），需要及时做出反馈
+
+## 记忆系统-长期记忆更懂你
+记忆系统一定要做好了，不然personal agent不懂用户；项目资料、学习笔记、工作计划和历史决定关联起来，也记录从日常交流中逐步了解的偏好与工作习惯，便于你查阅、纠正和复用；它还可以把验证有效的步骤整理成可复用的 Skill、脚本或工作流程，减少重复检索和准备。在适合的任务上，复用已有成果有机会减少执行时间与 Token 消耗
+
+还没做
+
 
 ## 提示词构建
 一开始没有加上日期，导致问日期都是错的 (pi和claude code都加入了日期)。
@@ -50,19 +87,25 @@ Personal Agent有效指标：~~不看日活，不看token 消耗量~~，看托�
 解决方案：system prompt中加上日期，优化system prompt构建。见[github issue 19](https://github.com/clementineyyy/pi/issues/19)
 
 
-## 云端personal agent控制本地电脑PC
-需安装本机 Companion。见[github issue 2](https://github.com/clementineyyy/pi/issues/3)
-
-
-
-## 记忆系统
-记忆系统一定要做好了，不然personal agent不懂用户
-
 ## 会话持久化
 采用pi-coding-agent设计+codex的SQLite数据库快速索引。见[github issue 9](https://github.com/clementineyyy/pi/issues/9)
 
 ## 长任务处理
 在 Pi 里不是一个单一功能，而是多层机制叠加的结果；具体见[长任务处理可讲的点](https://www.cnblogs.com/informatics/articles/22755039#11-%E5%85%AD%E5%B1%82%E6%9C%BA%E5%88%B6%E6%80%BB%E8%A7%88)
 
-## 计算、显示并优化缓存命中率
-具体见[Prompt cache可讲的点](https://www.cnblogs.com/informatics/articles/22755067)
+
+## 有效指标
+好用程度方面：~~不看日活，不看token 消耗量~~，看托管的事务数
+
+### 成本方面
+计算、显示并优化缓存命中率：涉及到上下文和系统提示词的设计，具体见[Prompt cache可讲的点](https://www.cnblogs.com/informatics/articles/22755067)
+
+## 架构特点-即插即用
+[github issue 13](https://github.com/clementineyyy/pi/issues/13)
+
+
+## 更多
+agent core/loop所有内容、基于事件系统/消息队列/发布-订阅模式、进程间通讯、缓存、微服务架构、CI/CD测试
+
+
+没改动的部分可以按照Pi的设计来回答/写

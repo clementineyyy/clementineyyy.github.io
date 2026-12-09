@@ -185,10 +185,13 @@ step4. 读时投影Read-Time Projection：~~不直接修改消息列表，把内
 * 在90%上下文窗口时主动开始分段压缩旧消息，预留缓冲区
 * 在95%上下文窗口时紧急压缩更多内容，留足API响应空间
 
-step5. :star:全量摘要：绝对阈值触发自动压缩，<mark>触发阈值 = 有效窗口 (不等于模型原始的窗口大小，还要减去MAX_OUTPUT_TOKENS_FOR_SUMMARY默认20k是给摘要输出预留的位置) - 13K缓冲区 (额外往回缩的一道安全线，让压缩稍微提前一点触发)</mark> (绝对值阈值的好处是可预测：不管模型窗口多大，触发条件不会因为窗口变大就跟着膨胀；如果用80%这种比例，模型窗口越大，剩余预算就越大，但摘要任务实际需要的预算其实没怎么变，那就是浪费)，具体又分为3步：
+step5. :star:全量摘要：绝对阈值触发自动压缩，<mark>触发阈值 = 有效窗口 (不等于模型原始的窗口大小，还要减去MAX_OUTPUT_TOKENS_FOR_SUMMARY默认20k是给摘要输出预留的位置、也是摘要大小上限) - 13K缓冲区 (额外往回缩的一道安全线，让压缩稍微提前一点触发)</mark> (绝对值阈值的好处是可预测：不管模型窗口多大，触发条件不会因为窗口变大就跟着膨胀；如果用80%这种比例，模型窗口越大，剩余预算就越大，但摘要任务实际需要的预算其实没怎么变，那就是浪费)，具体又分为3步：
 * <mark>生成摘要：调用当前对话的同一个大模型</mark> (不用小模型的原因：保证摘要质量+<mark>Prompt Cache复用、命中缓存来省钱并加快推理速度</mark>)，把整段对话总结成一段结构化摘要 (<mark>所有历史消息，不分新旧，全部送进摘要器重新写一份</mark>；对于多次压缩，把第一次压缩生成的摘要作为对话历史的一部分重新喂给LLM，由LLM重新生成一个涵盖更长时间跨度的新摘要)：
   * 做之前的预处理 (同step3)：<mark>先把对话里占大头的工具调用结果 (包括Read、Bash、Grep、Glob、WebFetch、WebSearch、Edit、Write)、User发送的面版图片 {type: 'image'}剔除并替换为等效的文本提示 [image] (只留一个元数据占位符)，避免体积太大而OOM (out of memory，注意截断的目的是防止LLM API吃不下，~~不是为了读更多历史~~)</mark>；再把瘦完之后的对话送进摘要器，摘要器的负担也小很多，生成的摘要质量也更高
-  * 如果compact request本身也超限、总结服务仍报Prompt Too Long (PTL)错误，那么一次剥掉20%旧分组进行重试；这个方法虽然有损失但是能解救被锁死的会话
+  * 如果被摘要的历史消息compact request本身也超限、总结服务仍报Prompt Too Long (PTL)错误，那么一次剥掉20%旧分组进行重试；这个方法虽然有损失但是能解救被锁死的会话
+  * 明确限制压缩摘要的大小，防止“为了压缩历史反而生成一份超长摘要”的情况：
+    * 摘要输出端硬上限MAX_OUTPUT_TOKENS_FOR_SUMMARY = 20000 token
+    * 压缩后总上下文的回退检查：即使单条摘要被限制在20K tokens内，压缩后的整个上下文 = boundary marker+summary+保留消息+附件+hooks仍可能超过自动压缩阈值，如果接下来的逻辑判断需要继续对话 (例如模型返回了tool_use，需要执行工具并等待tool_result)，就会进入下一次循环迭代、再次压缩；如果本轮对话没有产生需要继续的tool use或者tool use完成后没有进一步的对话轮次，那么不会进入下一次循环迭代，token数仍超过阈值也不会再被压缩，直到下一次用户发送新消息触发新的query()调用
   * 不参与摘要：
     * CLAUDE.md不被摘要，而是在后续恢复注入：因为CLAUDE.md每一轮都会自动重新加载，不需要塞到压缩后的消息里占地方
     * system prompt：压缩之后重新构造一份新的system prompt，注入最新的工具列表、最新的权限设置、最新的MCP server列表
@@ -210,6 +213,9 @@ step5. :star:全量摘要：绝对阈值触发自动压缩，<mark>触发阈值 
         > \</summary\>
     * 枚举所有用户消息：摘要里必须把所有不是tool result的用户消息列出来，因为用户在对话中可能在第30轮的时候改了一次需求、在第80轮的时候提了一个新约束、在第150轮的时候说之前那个方向放弃吧，这些信号是任务方向变化的关键，摘要里丢了一个，agent接下来可能就走偏了
     * 用最细的颗粒度描述agent当前正在做什么：为了提醒agent刚刚在做什么，避免重新探索一遍上下文，浪费token和时间
+  * 2个摘要方向：
+    * 默认from：总结pivotIndex之后的消息，保留pivotIndex之前的消息；摘要放在保留消息之后，保留前面消息的prompt cache使缓存前缀不被打断
+    * up_to：总结pivotIndex之前的消息，保留pivotIndex之后的消息；摘要放在保留消息之前，会替换掉原来的缓存前缀，缓存失效
   * 递归守卫：摘要任务本质上也是开了一个子agent去调模型生成摘要，这个子agent自己也要消耗token，~~但不会因为消耗多了又触发auto-compact，进入死循环~~，因为源码限制此时不触发子agent压缩
   * 对于coding agent来说，“改了哪些文件”是至关重要的信息，claude code的摘要里还维护一个跨压缩累积的文件清单：<mark>LLM在生成新摘要时可以读取旧摘要中已经记录的文件列表，并在新摘要中保留、更新或追加，这形成了一种通过自然语言摘要跨压缩累积的文件信息</mark>，但它不是结构化的数据库或列表，<mark>依赖LLM的摘要质量 (这不是最可靠来源，因为可能被LLM遗漏/压缩丢失；除此之外还有独立的fileHistory系统</mark>)
   * 还有一个<mark>熔断器机制：如果全量摘要连续失败3次 (比如因为API超时)，系统会自动放弃、完全停发该会话的autocompact请求</mark>，~~不会无限重试&请求API~~，防止一个失败的压缩操作拖垮整个agent，避免一些不可恢复的大小超限反复徒劳请求并浪费大量API额度
@@ -611,9 +617,27 @@ step3. 小模型返回的只是一个文件名列表JSON schema (比如["feedbac
 3. 廉价模型做选择题：只要候选集合不大 (几百以内)，用小模型选择 (自然语言判断、可解释、可控、准确度较高)优于向量检索 (数学计算、算力要求高、未必准确)
 4. 时间感知+主动验证：记忆系统最大的风险，不是召回不准，而是召回了一条已经过时的记忆，agent盲目相信。这种错误特别隐蔽，因为模型把记忆当ground truth，错也不知道是错。claude code的记忆老化+agent被提醒后主动验证时效性，有效避免记忆过时的问题
 
+## Dreaming
+就像人类在大脑离线时沉淀经验为长时知识和记忆一样，agent也可以复习过往会话sessions，将日志和transcript组织成记忆去修复错误、用新值替换过时/矛盾的信息、合并重复、产生新的笔记和记忆表示；dream的输入是一个以工作空间为范围的文本文档集合memory store (可以是空的)和会话sessions，输出是1个和输入不同的新的memory store，可以在会话中附着使用，而输入的memory store不会被修改
+
+<div class="row mt-3">
+    <div class="col-12 mt-3 mt-md-0">
+        {% include figure.liquid loading="eager" path="assets/img/learningRoute/dream.png" class="img-fluid rounded z-depth-1" %}
+    </div>
+</div>
+<div class="caption">
+    dreaming的4层架构
+</div>
+
+* 会话记录保存对话和工具结果，记忆笔记留下可复用经验，记忆表示用Wiki等形式组织经验，最上层的预注入上下文在新会话启动时加载；claude在会话日志中标注重要的事件，这样后续可以更容易地找到 （但是claude怎么提前知道哪些事件是重要的？）
+* Dreaming可以直接回查原始记录，再修订笔记、更新Wiki，或者调整启动时注入的内容；可以拿旧笔记和会话记录对照，发现冲突后修订条目
+* 记忆可以升也可以降，比如把高频高价值规则提到启动层，把细节移回主题页，只留一条索引
+
 
 
 # 参考文献
 1. [claude-code-analysis仓库](https://github.com/liuup/claude-code-analysis/tree/main)
 2. [小林coding的Claude code源码解析](https://xiaolinnote.com/claudecode/source/cc_source.html)
 3. [小林coding的Claude Code记忆机制图解](https://xiaolinnote.com/claudecode/source/cc_memory.html)
+4. [Anthropic官方博客解释Dreaming](https://www.anthropic.com/research/components-of-agent-memory)
+5. [Anthropic官方博客解释Dreams](https://platform.claude.com/docs/en/managed-agents/dreams)
