@@ -1,0 +1,647 @@
+<!DOCTYPE html> <html lang="en"> <head> <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"> <meta charset="utf-8"> <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"> <meta http-equiv="X-UA-Compatible" content="IE=edge"> <title> Claude：Building always-on agents 学习笔记 | Xinlu Gu </title> <meta name="author" content="Xinlu Gu"> <meta name="description" content="本文参考 Claude 的 Building always-on agents 笔记，分析如何实现 1 个 always-on agent。"> <meta name="keywords" content="blog, software engineering, agent harnessing"> <meta property="og:site_name" content="Xinlu Gu"> <meta property="og:type" content="article"> <meta property="og:title" content="Xinlu Gu | Claude：Building always-on agents 学习笔记"> <meta property="og:url" content="https://clementineyyy.github.io/blog/2026/ccpa/"> <meta property="og:description" content="本文参考 Claude 的 Building always-on agents 笔记，分析如何实现 1 个 always-on agent。"> <meta property="og:image" content="https://clementineyyy.github.io/assets/img/og-image.png"> <meta property="og:locale" content="en"> <meta name="twitter:card" content="summary"> <meta name="twitter:title" content="Claude：Building always-on agents 学习笔记"> <meta name="twitter:description" content="本文参考 Claude 的 Building always-on agents 笔记，分析如何实现 1 个 always-on agent。"> <meta name="twitter:image" content="https://clementineyyy.github.io/assets/img/og-image.png"> <script type="application/ld+json">
+    {
+        "author":
+        {
+            "@type": "Person",
+            "name": "Xinlu Gu"
+        },
+        "url": "https://clementineyyy.github.io/blog/2026/ccpa/",
+        "@type": "BlogPosting",
+        "description": "本文参考 Claude 的 Building always-on agents 笔记，分析如何实现 1 个 always-on agent。",
+        "headline": "Claude：Building always-on agents 学习笔记",
+        
+        "sameAs": ["https://twitter.com/XL4coding","https://www.xiaohongshu.com/user/profile/6705142a000000001e00c5ac"],
+        
+        "name": "Xinlu Gu",
+        "@context": "https://schema.org"
+    }
+  </script> <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; media-src 'self' https:; frame-src 'self' https:; connect-src 'self' https:;"> <style>
+  :root {
+    --max-content-width: 930px;
+  }
+</style> <link rel="stylesheet" href="/assets/css/tailwind.css?v=50c64c15cbb9fd1ce6056fdb8bcb4b62"> <link defer rel="stylesheet" href="/assets/css/tocbot.css" integrity="sha256-zTN0r+0OKaIv2xqeNNIYxNk0pWJ6+IqPGc1iDgVzWF0=" crossorigin="anonymous"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.2.0/css/all.min.css" integrity="sha256-MVopmdyC2tYTiJ8wlktf0uh0v4NgT+vNdyVFepi7Q0c=" crossorigin="anonymous"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/academicons@1.9.5/css/academicons.min.css" integrity="sha256-SzrCOBJbGVFMahewkgjwnApaV2+av1DwMAA+/QGLyZw=" crossorigin="anonymous"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/scholar-icons@1.0.3/css/scholar-icons.css" integrity="sha256-VY3hHVj/hNX3fYG6wtbA6TcKJQl7+FthzGSyIB64klY=" crossorigin="anonymous"> <link defer rel="stylesheet" type="text/css" href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700|Roboto+Slab:100,300,400,500,700|Material+Icons&amp;display=swap"> <link defer rel="stylesheet" href="/assets/css/jekyll-pygments-themes-github.css?v=591dab5a4e56573bf4ef7fd332894c99" media="" id="highlight_theme_light"> <link rel="shortcut icon" href="/assets/img/shooky.jpg?v=675e5763be46c4d6d2613cab69b38101"> <link rel="apple-touch-icon" href="/assets/img/shooky.jpg?v=675e5763be46c4d6d2613cab69b38101"> <link rel="stylesheet" href="/assets/css/main.css?v=3116ba77db9ee1581d05bb3e86fbf7f1"> <link rel="canonical" href="https://clementineyyy.github.io/blog/2026/ccpa/"> <script src="/assets/js/theme.js?v=5286c3e4c334d0ecb8fc0c40ff4fa7ec"></script> <link defer rel="stylesheet" href="/assets/css/jekyll-pygments-themes-native.css?v=5847e5ed4a4568527aa6cfab446049ca" media="none" id="highlight_theme_dark"> <script>
+    initTheme();
+  </script> </head> <body class="fixed-top-nav "> <header> <nav id="navbar" class="navbar navbar-light navbar-expand-sm fixed-top" role="navigation"> <div class="container"> <a class="navbar-brand title font-weight-lighter" href="/"> <span class="font-weight-bold">Xinlu</span> <span class="font-weight-bold">Gu</span> </a> <button class="navbar-toggler collapsed navbar-toggler-main" type="button" data-nav-toggle="navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation"> <span class="sr-only">Toggle navigation</span> <span class="icon-bar top-bar"></span> <span class="icon-bar middle-bar"></span> <span class="icon-bar bottom-bar"></span> </button> <div class="collapse navbar-collapse navbar-collapse-main" id="navbarNav"> <ul class="navbar-nav navbar-menu-list flex-nowrap"> <li class="nav-item "> <a class="nav-link" href="/">About </a> </li> <li class="nav-item active"> <a class="nav-link" href="/blog/">Blog </a> </li> <li class="nav-item "> <a class="nav-link" href="/projects/">Projects </a> </li> <li class="nav-item "> <a class="nav-link" href="/repositories/">Repositories </a> </li> <li class="nav-item "> <a class="nav-link" href="/cv/">CV </a> </li> <li class="nav-item"> <button id="search-toggle" type="button" title="Search" aria-label="Open search"> <span class="nav-link">ctrl k <i class="fa-solid fa-magnifying-glass"></i></span> </button> </li> <li class="toggle-container"> <button id="light-toggle" type="button" title="Change theme" aria-label="Change color theme"> <i class="fa-half-sun-moon" id="light-toggle-system"></i> <i class="fa-solid fa-moon" id="light-toggle-dark"></i> <i class="fa-solid fa-sun" id="light-toggle-light"></i> </button> </li> </ul> </div> </div> </nav> <progress id="progress" value="0"> <div class="progress-container"> <span class="progress-bar"></span> </div> </progress> </header> <div class="container mt-5" role="main"> <div class="row"> <div class="col-sm-3"> <nav id="toc-sidebar" class="sticky-top toc toc-sidebar" aria-label="Table of contents" data-toc-collapse="expanded" data-toc-collapse-depth=""></nav> </div> <div class="col-sm-9"> <div class="post"> <header class="post-header"> <h1 class="post-title">Claude：Building always-on agents 学习笔记</h1> <p class="post-meta"> Created on December 09, 2026 <span class="post-views" data-pv></span> </p> <p class="post-tags"> <a href="/blog/2026"> <i class="fa-solid fa-calendar fa-sm"></i> 2026 </a>   ·   <a href="/blog/tag/agent-harnessing"> <i class="fa-solid fa-hashtag fa-sm"></i> agent-harnessing</a>   <a href="/blog/tag/ai-coding"> <i class="fa-solid fa-hashtag fa-sm"></i> ai-coding</a>   ·   <a href="/blog/category/technology-stack"> <i class="fa-solid fa-tag fa-sm"></i> technology-stack</a> </p> </header> <article class="post-content"> <div id="markdown-content"> <p>本文参考 Claude 的 <a href="https://claude.com/resources/articles/building-always-on-agents" rel="external nofollow noopener" target="_blank">Building always-on agents</a> 笔记，分析如何实现 1 个 always-on agent</p> <hr> <div class="row mt-3"> <div class="col-12 mt-3 mt-md-0"> <figure> <picture> <source class="responsive-img-srcset" srcset="/assets/img/learningRoute/ccAlwaysOn-480.webp 480w,/assets/img/learningRoute/ccAlwaysOn-800.webp 800w,/assets/img/learningRoute/ccAlwaysOn-1400.webp 1400w," type="image/webp" sizes="95vw"></source> <img src="/assets/img/learningRoute/ccAlwaysOn.png" class="img-fluid rounded z-depth-1" width="100%" height="auto" loading="eager" onerror="this.onerror=null; document.querySelectorAll('.responsive-img-srcset').forEach(function (n) { n.remove(); });"> </picture> </figure> </div> </div> <div class="caption"> Claude 的 Always-on agents 整体架构 </div> <h1 id="事件接收与触发">事件接收与触发</h1> <p>agent 大部分事件都在沉睡，被事件触发后才开始 1 轮 run；主要包含 3 个部分：</p> <ul> <li>接收消息的 2 种设计： <ol> <li> <img class="emoji" title=":x:" alt=":x:" src="https://github.githubassets.com/images/icons/emoji/unicode/274c.png" height="20" width="20"> 每个事件源直接通知 agent：失败情况是：2 个事件同时到达、引发竞态 run，冲突导致完全失去 1 个事件</li> <li>event inbox / 事件的持久化列表：通常是 1 个关系型数据库表格，每个事件作为 1 个新行追加；所有事件源把事件送进 inbox，让 worker 从中取最新事件先行处理 <ul> <li>inbox 记录每个事件的状态，如果 worker 在中途跑挂了，新 worker 可以取相同事件并重试</li> <li>根据事件源的唯一标识符可以对事件去重，而且 1 个 inbox 同时只能拥有 1 个 worker，避免 2 个 run 来自重复工作或者相互重写覆盖；如果在跑的中途出现新事件，可以在下一个 run 中处理、或者把它放到当前 run 中、或者中断并重跑</li> </ul> </li> </ol> </li> <li>handler 在新事件到来时把事件写入事件列表 inbox 并叫醒 worker；handler 需要快速接收事件，因为有的事件源 (比如webhook providers) 会把慢回复视为失败，所以 handler 可以只跑轻量检查，把深层次验证 (比如说检查提示词注入) 放到 run 中</li> <li>worker / 后台服务，读列表，然后开始 run：worker 把事件交给 agent loop，等待 run 结束，把对应事件标记为已完成 <ul> <li>接着之前的工具继续的事件，比如说回复用户，接着现有会话 session 继续，其他事件会新建 1 个会话 session</li> <li>如果用户一次性发送了好几个消息，worker 可以把他们合并为 1 个 run，这样 agent 只用回复 1 次就可以了</li> </ul> </li> </ul> <div class="row mt-3"> <div class="col-12 mt-3 mt-md-0"> <figure> <picture> <source class="responsive-img-srcset" srcset="/assets/img/learningRoute/inbox-480.webp 480w,/assets/img/learningRoute/inbox-800.webp 800w,/assets/img/learningRoute/inbox-1400.webp 1400w," type="image/webp" sizes="95vw"></source> <img src="/assets/img/learningRoute/inbox.png" class="img-fluid rounded z-depth-1" width="100%" height="auto" loading="eager" onerror="this.onerror=null; document.querySelectorAll('.responsive-img-srcset').forEach(function (n) { n.remove(); });"> </picture> </figure> </div> </div> <div class="caption"> 事件接收与触发的流程和设计 </div> <h1 id="主动跟进报告">主动跟进&amp;报告</h1> <p>定时器 Timers 包括 2 类：它们通常存在于自己的持久化存储中，比如说和 event inbox 不同的另一个数据库表格</p> <ol> <li>follow-up 跟进是 agent 自己设置的截止日期，比如说检查 1 个回复</li> <li>schedule 规划是 1 个以已知频率发生的循环任务，比如说每日新闻</li> </ol> <p>Timers 不会自己初始化 1 个 run，而是由 1 个 schedular 后台服务在固定的间隔轮询并启动所有到点的任务，并根据每个定时器 timer 的类别更新 timer：</p> <ul> <li>follow-up timer 被标记为已完成</li> <li>schedule timer 被更新为下次触发时间</li> <li>最后把事件放到 inbox 并叫醒 worker</li> </ul> <div class="row mt-3"> <div class="col-12 mt-3 mt-md-0"> <figure> <picture> <source class="responsive-img-srcset" srcset="/assets/img/learningRoute/timers-480.webp 480w,/assets/img/learningRoute/timers-800.webp 800w,/assets/img/learningRoute/timers-1400.webp 1400w," type="image/webp" sizes="95vw"></source> <img src="/assets/img/learningRoute/timers.png" class="img-fluid rounded z-depth-1" width="100%" height="auto" loading="eager" onerror="this.onerror=null; document.querySelectorAll('.responsive-img-srcset').forEach(function (n) { n.remove(); });"> </picture> </figure> </div> </div> <div class="caption"> 定时任务和持续监控任务的触发 </div> <h1 id="记忆系统">记忆系统</h1> <p>always-on agent 在不同 run 中工作，依赖记忆去维持连续性。记忆也需要自己的存储，claude code 将其实现为文件夹、可以渐进式披露，always-on agent 应该把文件夹映射到持久化存储，通常是数据库或者对象存储。记忆只应该记录 agent 不能再回看的内容，如果内容已经存在于另一个系统 (比如说 1 个 issue tracker)，那么应该保存 1 个指针，always-on agent 应该记忆：</p> <ul> <li>用户指令：任何和 agent 行为相关的用户指令都应该被存储在它们自己的文件中，并在每一轮 run 开始时载入；因为用户不会常常引导 agent，所以这些指令需要在 run 之间传递</li> <li>用户笔记：agent 需要保存对用户的理解，比如用户的角色、偏好、或者用户给的任何纠正</li> <li>过去的消息：agent 应该记录其已经向用户告知的内容，以避免重复；可以把这些内容存储在 1 个单独的文件中、在每轮 run 开始时载入，或者让 worker 载入最近几个 agent 和用户之间的消息</li> <li>任务进度：对于每一个正在进行的任务，agent 应该保留 1 个进度文件来记录做过了什么、还有什么没做，任何 1 个新 run 都可以阅读这个文件并且从之前剩下的地方继续开始</li> </ul> <h1 id="安全规则">安全规则</h1> <ul> <li>身份验证/密钥存储：always-on agent 常常需要敏感的用户身份信息，比如密码或者通信密钥，去调用 API、访问仓库、和云服务交互；可以在 agent 环境外使用代理 proxy (比如 <a href="https://www.envoyproxy.io/" rel="external nofollow noopener" target="_blank">Envoy Proxy</a>、<a href="https://mitmproxy.org/" rel="external nofollow noopener" target="_blank">mitmproxy</a>、<a href="http://www.squid-cache.org/" rel="external nofollow noopener" target="_blank">Squid</a>、<a href="https://github.com/BerriAI/litellm" rel="external nofollow noopener" target="_blank">LiteLLM</a>) 来给请求添加身份验证信息，agent 发送没有身份验证信息的即将处理的请求，proxy 在继续之前注入真实的身份验证信息到即将处理的请求中，请求发送到目标端</li> <li>auto mode 使用分类器去检查高风险动作并阻止危险动作，让 personal agent 可以找到 1 个更安全的方法；用户反馈对于最重要的决策还是必要的</li> <li>延迟工具调用 Deferred tool calls：如果在采取行动之前需要澄清或者同意，钩子 hook 可以延迟 1 个工具调用并等待用户的额外输入，工具调用延迟等待回复时 worker 可以继续处理其他事件，这样agent 不会阻塞；当延迟 1 个工具调用时，这个 run 结束并且中途保存会话 session，可以通过 <a href="https://modelcontextprotocol.io/extensions/apps/overview" rel="external nofollow noopener" target="_blank">MCP Apps</a> 构建交互式卡片、向用户展示请求，用户回答以 inbox 中的事件返回，该事件会开启 1 个新的 run 并以用户输入来继续之前保存的会话</li> </ul> <h1 id="回复消息">回复消息</h1> <p>大部分 agent 会在生成回复的时候流式输出给用户，这样用户可以在 agent 推理问题、调用工具、撰写答案的时候跟进；但是 always-on agent 在后台完成它们的大部分工作，用户得到结果和少量细节<del>而不是整个的分步骤分解</del>，可以用 1 个发送工具直接把消息发给用户，使用 1 个 outbox 可以控制 agent 发送消息的速度或者允许 agent 从错误中恢复；outbox 是 1 个独立的由即将发送的消息组成的表格，与事件event inbox 无关，也通常有 1 个与 worker 无关的分发器 dispatcher (后台服务) 来阅读插队消息、决定发送哪个消息、把消息发送给用户</p> <p>1 个 run 以以下 3 种方式结束：</p> <ul> <li>agent 往 outbox 中发送消息</li> <li>agent 决定没有要发送消息</li> <li>agent 使用延迟工具调用 deferred tool call 去请求允许或者额外输入，演出工具调用的请求可以通过 outbox 也可以直接通过接口展示给用户</li> </ul> </div> </article> <br> <hr> <br> 如果您需要引用本文，请参考： <div class="language-bibtex highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nc">@article</span><span class="p">{</span><span class="nl">gu2026claude-building-always-on-agents-学习笔记</span><span class="p">,</span>
+  <span class="na">title</span>   <span class="p">=</span> <span class="s">{Claude：Building always-on agents 学习笔记}</span><span class="p">,</span>
+  <span class="na">author</span>  <span class="p">=</span> <span class="s">{Gu, Xinlu}</span><span class="p">,</span>
+  <span class="na">journal</span> <span class="p">=</span> <span class="s">{Xinlu's Blog}</span><span class="p">,</span>
+  <span class="na">year</span>    <span class="p">=</span> <span class="s">{2026}</span><span class="p">,</span>
+  <span class="na">month</span>   <span class="p">=</span> <span class="s">{Dec}</span><span class="p">,</span>
+  <span class="na">url</span>     <span class="p">=</span> <span class="s">{https://clementineyyy.github.io/blog/2026/ccpa/}</span>
+<span class="p">}</span>
+</code></pre></div></div> <br> <hr> <br> <h1 class="text-3xl font-semibold mb-4 mt-12" id="enjoy-reading">Enjoy Reading This Article?</h1> <p class="mb-2">Here are some more articles you might like to read next:</p> <ul class="list-disc pl-7 my-3 space-y-2 marker:text-[var(--global-theme-color)]"> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/cache/">Codex、Claude code、Pi缓存命中设计深入解析</a> </li> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/RAG/">RAG学习笔记</a> </li> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/ccMulti/">Claude Code多智能体协作、安全机制 (钩子&amp;沙箱与护栏)深入解析</a> </li> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/Multiagent&amp;safety/">多智能体协作、安全机制 (钩子护栏与沙箱)深入解析</a> </li> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/codexMulti/">Codex多智能体协作、安全机制 (钩子&amp;沙箱与护栏)深入解析</a> </li> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/piMulti/">Pi多智能体协作、安全机制 (钩子护栏与沙箱)深入解析</a> </li> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/piArch/">Pi系统架构、上下文管理和记忆系统深入解析</a> </li> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/loopContextMemory/">Agent Loop、上下文工程和记忆系统学习笔记</a> </li> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/codexArch/">Codex系统架构、上下文管理和记忆系统深入解析</a> </li> <li class="leading-relaxed"> <a class="underline decoration-1 hover:text-[var(--global-hover-color)]" href="/blog/2026/claudecodeArch/">Claude Code系统架构、上下文管理和记忆系统深入解析</a> </li> </ul> <div id="giscus_thread" style="max-width: 930px; margin: 0 auto;"> <br> <script>
+    (function setupGiscus() {
+      function determineGiscusTheme() {
+        var theme = localStorage.getItem("theme") || document.documentElement.getAttribute("data-theme") || "system";
+if (theme === "dark") return "dark";
+if (theme === "light") return "light";
+var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+return prefersDark ? "dark" : "light";
+
+      }
+
+      var giscusTheme = determineGiscusTheme();
+      var attrs = {
+        src: "https://giscus.app/client.js",
+        "data-repo": "clementineyyy/clementineyyy.github.io",
+        "data-repo-id": "R_kgDOU75PeA",
+        "data-category": "Announcements",
+        "data-category-id": "DIC_kwDOU75PeM4DH8dc",
+        "data-mapping": "title",
+        "data-strict": "1",
+        "data-reactions-enabled": "1",
+        "data-emit-metadata": "0",
+        "data-input-position": "bottom",
+        "data-theme": giscusTheme,
+        "data-lang": "en",
+        crossorigin: "anonymous",
+        async: true
+      };
+
+      var giscusScript = document.createElement("script");
+      Object.entries(attrs).forEach(function(entry) { giscusScript.setAttribute(entry[0], entry[1]); });
+      var host = document.getElementById("giscus_thread");
+      if (host) host.appendChild(giscusScript);
+    })();
+  </script> <noscript> Please enable JavaScript to view the <a href="http://giscus.app/?ref_noscript" rel="external nofollow noopener" target="_blank">comments powered by giscus.</a> </noscript> </div> </div> </div> </div> </div> <footer class="fixed-bottom" role="contentinfo"> <div class="container mt-0"> © Copyright 2026 Xinlu Gu. Powered by <a href="https://jekyllrb.com/" target="_blank" rel="external nofollow noopener">Jekyll</a> with <a href="https://github.com/alshedivat/al-folio" rel="external nofollow noopener" target="_blank">al-folio</a> theme. Hosted by <a href="https://pages.github.com/" target="_blank" rel="external nofollow noopener">GitHub Pages</a>. Last updated: December 09, 2026. </div> </footer> <script>
+  window.alFolio = {
+    compatBootstrap: false
+  };
+</script> <style>
+  .profile.float-right {
+    margin-top: -90px;
+  }
+  .profile .more-info {
+    text-align: center;
+    font-size: 13px;
+    font-family: inherit;
+  }
+  .profile .more-info p {
+    display: block;
+  }
+  .profile .social .contact-icons {
+    font-size: 2.5rem;
+  }
+  .profile .social .contact-icons a svg {
+    width: 2.5rem;
+    height: 2.5rem;
+    vertical-align: middle;
+  }
+  .profile .social .contact-icons a svg image {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  .profile .social .contact-icons a img {
+    width: 2.5rem;
+    height: 2.5rem;
+    vertical-align: middle;
+  }
+  .cv .card .list-group-item {
+    border: none !important;
+    list-style: none !important;
+  }
+  .cv .card {
+    border-top: none !important;
+    border-bottom: none !important;
+  }
+  .cv .card .row {
+    border: 0 none !important;
+  }
+  .cv .card .date-column table,
+  .cv .card .date-column table * {
+    border: 0 none !important;
+  }
+  #experience + .card .date-column {
+    transform: translateX(-35px) translateY(-5px);
+  }
+  #education + .card .date-column {
+    transform: translateX(-20px) translateY(-5px);
+  }
+  #education + .card .col-xs-10 h6 {
+    font-weight: bold !important;
+    font-size: 1.1rem !important;
+  }
+  #education + .card .col-xs-10 h6 a {
+    font-weight: bold !important;
+  }
+  #education + .card .items .item {
+    font-size: 1.1rem !important;
+  }
+  #education + .card .location {
+    font-size: 1.1rem !important;
+  }
+  #skills + .card .skill-item {
+    font-size: 1.1rem;
+  }
+  #languages + .card .language-item {
+    font-size: 1.1rem;
+  }
+  #interests + .card .interest-item {
+    font-size: 1.1rem;
+  }
+  #projects + .card .date-column {
+    transform: translateX(-15px) translateY(-5px);
+  }
+  #toc-sidebar {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+  
+  .toc { overflow-y: auto; }
+  .toc > .toc-list { overflow: hidden; position: relative; }
+  .toc > .toc-list li { list-style: none; }
+  .toc-list { margin: 0; padding-left: 10px; }
+  a.toc-link { color: currentColor; height: 100%; }
+  .is-collapsible { max-height: 1000px; overflow: hidden; transition: all 300ms ease-in-out; }
+  .is-collapsed { max-height: 0; }
+  .is-collapsed:has(:focus) { max-height: 1000px; }
+  .is-position-fixed { position: fixed !important; top: 0; }
+  .is-active-link { font-weight: 700; }
+
+  /* One continuous guide line at the level-1 left x. Drawing it on the list container
+     (instead of per-link ticks) makes it continuous and shared across all nesting levels. */
+  #toc-sidebar > .toc-list {
+    --toc-line-x: 0.8rem;
+    padding-left: var(--toc-line-x);
+  }
+  #toc-sidebar > .toc-list::before {
+    content: "";
+    position: absolute;
+    left: var(--toc-line-x);
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background-color: color-mix(in srgb, var(--global-divider-color) 80%, transparent);
+  }
+  #toc-sidebar .toc-link::before,
+  #toc-sidebar .toc-link.is-active-link::before {
+    display: none;
+  }
+  #toc-sidebar .toc-link:hover { color: var(--global-hover-color); text-decoration: none; }
+  #toc-sidebar .toc-link.is-active-link { color: var(--global-theme-color); font-weight: 600; }
+  .giscus, .giscus-frame {
+    width: 100% !important;
+  }
+  .giscus-frame {
+    min-height: 300px;
+  }
+  .giscus, .giscus-frame {
+    width: 100% !important;
+  }
+  .giscus-frame {
+    min-height: 300px;
+  }
+  .giscus, .giscus-frame {
+    width: 100% !important;
+  }
+  .giscus-frame {
+    min-height: 300px;
+  }
+  .post-description {
+    font-size: 1.1rem !important;
+  }
+  .post-content h1 { font-size: 2rem; }
+  .post-content h2 { font-size: 1.75rem; }
+  .post-content h3 { font-size: 1.5rem; }
+  .post-content h4 { font-size: 1.25rem; }
+  .post-content h5 { font-size: 1rem; }
+  .post-content h6 { font-size: 0.875rem; }
+  .post-title { font-weight: bold !important; }
+  .post-content h1, .post-content h2, .post-content h3,
+  .post-content h4, .post-content h5, .post-content h6 { font-weight: bold !important; }
+  #related-posts h1, .related-posts h1, h1[class*="text-3xl"] {
+    font-size: 2rem !important;
+    font-weight: bold !important;
+  }
+  body {
+    font-family: 'Times New Roman', Times, serif !important;
+    font-size: 1.1rem;
+  }
+  h1, h2, h3, h4, h5, h6,
+  .navbar, .navbar-brand, .navbar .nav-link,
+  .header-bar h1, .header-bar h2,
+  .post-title, .card-title {
+    font-family: 'Roboto', sans-serif !important;
+  }
+  footer a {
+    font-weight: bold;
+    text-decoration: underline;
+  }
+  /* Featured posts: force left-to-right card layout, match container width */
+  .featured-posts .row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    margin: 0 !important;
+  }
+  .featured-posts .row.row-cols-2 > .col {
+    width: 50% !important;
+    max-width: 50% !important;
+  }
+  .featured-posts .row.row-cols-3 > .col {
+    width: 33.333333% !important;
+    max-width: 33.333333% !important;
+  }
+  .featured-posts .card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .featured-posts .card-body {
+    flex: 1 1 auto !important;
+    display: flex;
+    flex-direction: column;
+  }
+  .featured-posts .card-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    margin-bottom: 0.5rem;
+  }
+  .featured-posts .col {
+    padding: 0 0.5rem !important;
+  }
+</style> <script src="/assets/js/nav-toggle.js?v=141bd79a73ebc0f0b6ea58e440ae79fc"></script> <script defer src="https://cdn.jsdelivr.net/npm/masonry-layout@4.2.2/dist/masonry.pkgd.min.js" integrity="sha256-Nn1q/fx0H7SNLZMQ5Hw5JLaTRZp0yILA/FRexe19VdI=" crossorigin="anonymous"></script> <script defer src="https://cdn.jsdelivr.net/npm/imagesloaded@5.0.0/imagesloaded.pkgd.min.js" integrity="sha256-htrLFfZJ6v5udOG+3kNLINIKh2gvoKqwEhHYfTTMICc=" crossorigin="anonymous"></script> <script defer src="/assets/js/masonry.js?v=e49affc7bd2646f6acdad1dbe02c2359" type="text/javascript"></script> <script>
+    
+    document.addEventListener("DOMContentLoaded", function () {
+      setTimeout(function () {
+        if (!window.tocbot || typeof window.tocbot.init !== "function") return;
+        if (typeof window.tocbot.destroy === "function") window.tocbot.destroy();
+        window.tocbot.init({
+          tocSelector: "#toc-sidebar",
+          contentSelector: '[role="main"]',
+          headingSelector: "h1, h2, h3, h4, h5",
+          ignoreSelector: "[data-toc-skip], .post-title",
+          hasInnerContainers: true,
+          collapseDepth: 1,
+          orderedList: false,
+          activeLinkClass: "is-active-link",
+          scrollSmooth: true,
+          scrollSmoothOffset: -80,
+          headingsOffset: 80,
+        });
+      }, 0);
+    });
+  </script> <script defer type="text/javascript" id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" integrity="sha256-MASABpB4tYktI2Oitl4t+78w/lyA+D7b/s9GEP0JOGI=" crossorigin="anonymous"></script> <script src="/assets/al_math/js/mathjax-setup.js"></script> <script src="/assets/js/tooltips-setup.js?v=fe487e99db6c43751e6e7bdb2d6a0611"></script> <script defer src="/assets/js/tocbot.min.js?v=8c4124247831b8eb790b488402d8319f"></script> <script src="/assets/js/no_defer.js?v=53b1b1a645525975c963ce8bf8bfefcf"></script> <script defer src="/assets/js/common.js?v=87baac90f765f2f3362dcf6aaf312a8a"></script> <script defer src="/assets/js/copy_code.js?v=c8a01c11a92744d44b093fc3bda915df" type="text/javascript"></script> <script defer src="/assets/js/jupyter_new_tab.js?v=896d254890d9b47f0281f63bfccf0dee"></script> <script defer src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js" integrity="sha256-ZgMyDAIYDYGxbcpJcfUnYwNevG/xi9OHKaR/8GK+jWc=" crossorigin="anonymous"></script> <script defer src="/assets/al_img_tools/js/zoom.js"></script> <script defer src="/assets/js/progress-bar.js?v=499464c5c63ced6cf7ad62509f1e2610" type="text/javascript"></script> <script src="https://cdn.jsdelivr.net/npm/vanilla-back-to-top@7.2.1/dist/vanilla-back-to-top.min.js" integrity="sha256-uMJJ3EoTyfRBoTbR+lrfu1uRQ87RZG8AR3cVNuQVeFg=" crossorigin="anonymous"></script> <script>
+    addBackToTop({
+      cornerOffset: 20
+    });
+  </script> <script type="module" src="/assets/al_search/js/search/ninja-keys.min.js"></script> <ninja-keys hidebreadcrumbs noautoloadmdicons placeholder="Type to start searching"></ninja-keys> <script src="/assets/al_search/js/search-setup.js"></script> <script>
+// get the ninja-keys element
+const ninja = document.querySelector('ninja-keys');
+
+// add the home and posts menu items
+ninja.data = [{
+    id: "nav-about",
+    title: "About",
+    section: "Navigation",
+    handler: () => {
+      window.location.href = "/";
+    },
+  },{id: "nav-blog",
+          title: "Blog",
+          description: "",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/blog/";
+          },
+        },{id: "nav-projects",
+          title: "Projects",
+          description: "A growing collection of my hands-on projects.",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/projects/";
+          },
+        },{id: "nav-repositories",
+          title: "Repositories",
+          description: "This page lists the status of my GitHub account and my GitHub repositories.",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/repositories/";
+          },
+        },{id: "nav-cv",
+          title: "CV",
+          description: "Professional CV for Xinlu Gu.",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/cv/";
+          },
+        },{id: "post-claude-building-always-on-agents-学习笔记",
+        
+          title: "Claude：Building always-on agents 学习笔记",
+        
+        description: "本文参考 Claude 的 Building always-on agents 笔记，分析如何实现 1 个 always-on agent。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/ccpa/";
+          
+        },
+      },{id: "post-codex-claude-code-pi缓存命中设计深入解析",
+        
+          title: "Codex、Claude code、Pi缓存命中设计深入解析",
+        
+        description: "本文详细分析了主流coding agent harness利用缓存命中优化成本的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/cache/";
+          
+        },
+      },{id: "post-rag学习笔记",
+        
+          title: "RAG学习笔记",
+        
+        description: "本文是RAG学习笔记。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/RAG/";
+          
+        },
+      },{id: "post-claude-code多智能体协作-安全机制-钩子-amp-沙箱与护栏-深入解析",
+        
+          title: "Claude Code多智能体协作、安全机制 (钩子&amp;沙箱与护栏)深入解析",
+        
+        description: "本文结合Claude Code源码，详细分析了Claude Code多智能体协作、安全机制 (钩子&amp;沙箱与护栏)的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/ccMulti/";
+          
+        },
+      },{id: "post-多智能体协作-安全机制-钩子护栏与沙箱-深入解析",
+        
+          title: "多智能体协作、安全机制 (钩子护栏与沙箱)深入解析",
+        
+        description: "本文详细分析了agent多智能体协作、安全机制 (钩子护栏与沙箱)的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/Multiagent&safety/";
+          
+        },
+      },{id: "post-codex多智能体协作-安全机制-钩子-amp-沙箱与护栏-深入解析",
+        
+          title: "Codex多智能体协作、安全机制 (钩子&amp;沙箱与护栏)深入解析",
+        
+        description: "本文结合Codex源码，详细分析了Codex系多智能体协作、安全机制 (钩子&amp;沙箱与护栏)的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/codexMulti/";
+          
+        },
+      },{id: "post-pi多智能体协作-安全机制-钩子护栏与沙箱-深入解析",
+        
+          title: "Pi多智能体协作、安全机制 (钩子护栏与沙箱)深入解析",
+        
+        description: "本文结合Pi源码，详细分析了Pi多智能体协作、安全机制 (钩子护栏与沙箱)的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/piMulti/";
+          
+        },
+      },{id: "post-pi系统架构-上下文管理和记忆系统深入解析",
+        
+          title: "Pi系统架构、上下文管理和记忆系统深入解析",
+        
+        description: "本文结合Pi源码，详细分析了Pi系统架构、上下文管理和记忆系统的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/piArch/";
+          
+        },
+      },{id: "post-agent-loop-上下文工程和记忆系统学习笔记",
+        
+          title: "Agent Loop、上下文工程和记忆系统学习笔记",
+        
+        description: "本文整理了agent harness中Agent Loop、上下文工程和记忆系统的学习笔记。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/loopContextMemory/";
+          
+        },
+      },{id: "post-codex系统架构-上下文管理和记忆系统深入解析",
+        
+          title: "Codex系统架构、上下文管理和记忆系统深入解析",
+        
+        description: "本文结合Codex源码，详细分析了Codex系统架构、上下文管理和记忆系统的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/codexArch/";
+          
+        },
+      },{id: "post-claude-code系统架构-上下文管理和记忆系统深入解析",
+        
+          title: "Claude Code系统架构、上下文管理和记忆系统深入解析",
+        
+        description: "本文结合Claude Code源码，详细分析了Claude Code系统架构、上下文管理和记忆系统的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/claudecodeArch/";
+          
+        },
+      },{id: "post-pi-agent工具调用-amp-skills源码深入解析",
+        
+          title: "Pi Agent工具调用&amp;skills源码深入解析",
+        
+        description: "本文结合Pi源码，详细分析了Pi工具调用&amp;skills的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/piTools/";
+          
+        },
+      },{id: "post-codex工具调用-amp-skills源码深入解析",
+        
+          title: "Codex工具调用&amp;skills源码深入解析",
+        
+        description: "本文结合codex源码，详细分析了codex工具调用的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/codexTools/";
+          
+        },
+      },{id: "post-claude-code工具调用-amp-skills源码深入解析",
+        
+          title: "Claude Code工具调用&amp;skills源码深入解析",
+        
+        description: "本文结合Claude Code源码，详细分析了Claude Code工具调用&amp;skills的方案设计、选择理由和实现细节。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/claudecodeTools/";
+          
+        },
+      },{id: "post-工具调用-skills-amp-mcp学习笔记",
+        
+          title: "工具调用、Skills&amp;MCP学习笔记",
+        
+        description: "本文整理了agent harness中工具调用的学习笔记。",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/toolCalling/";
+          
+        },
+      },{id: "post-matt-pocock-skills使用教程",
+        
+          title: "Matt Pocock Skills使用教程",
+        
+        description: "本文整理了Matt Pocock开发的Skills的使用教程，帮助读者理清如何高效使用这些Skills进行AI coding实践",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/mattpocockSkills/";
+          
+        },
+      },{id: "post-ai-coding方法论",
+        
+          title: "AI coding方法论",
+        
+        description: "本文整理了AI编程的方法论和经验，以帮助读者更高效地使用AI进行编程和开发",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/aicodingMethodology/";
+          
+        },
+      },{id: "news-i-create-my-blog-website-and-let-39-s-start-the-journey",
+          title: 'I create my blog website and let&amp;#39;s start the journey!',
+          description: "",
+          section: "News",},{id: "news-i-got-admitted-to-the-nanjing-university-software-institute-https-software-nju-edu-cn-as-a-recommended-graduate-student",
+          title: 'I got admitted to the [Nanjing University Software Institute](https://software.nju.edu.cn/) as a recommended graduate...',
+          description: "",
+          section: "News",},{
+        id: 'social-email',
+        title: 'email',
+        section: 'Socials',
+        handler: () => {
+          window.open("mailto:%78%69%6E%6C%75%67%75%37%37%37@%67%6D%61%69%6C.%63%6F%6D", "_blank");
+        },
+      },{
+        id: 'social-x',
+        title: 'X',
+        section: 'Socials',
+        handler: () => {
+          window.open("https://twitter.com/XL4coding", "_blank");
+        },
+      },{
+        id: 'social-xiaohongshu',
+        title: 'Xiaohongshu',
+        section: 'Socials',
+        handler: () => {
+          window.open("https://www.xiaohongshu.com/user/profile/6705142a000000001e00c5ac", "_blank");
+        },
+      },{
+      id: 'light-theme',
+      title: 'Change theme to light',
+      description: 'Change the theme of the site to Light',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("light");
+      },
+    },
+    {
+      id: 'dark-theme',
+      title: 'Change theme to dark',
+      description: 'Change the theme of the site to Dark',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("dark");
+      },
+    },
+    {
+      id: 'system-theme',
+      title: 'Use system default theme',
+      description: 'Change the theme of the site to System Default',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("system");
+      },
+    },];
+
+</script> <script src="/assets/al_search/js/shortcut-key.js"></script> <script>
+    window.afPageviews = { host: "clementineyyy.goatcounter.com", key: "1guabtz7e8ptq1oems3dpuqi88fdoryrtw6o0y119zxf1uc0jmz", baseurl: "" };
+    (function () {
+      var cfg = window.afPageviews;
+      var LS_KEY = "afpv:";
+      var now = Date.now();
+      var TTL = 1000 * 60 * 60 * 24 * 7; // 本地缓存 7 天，刷新即可立即显示
+
+      function normPath(p) {
+        if (cfg.baseurl && p.indexOf(cfg.baseurl) === 0) return p.slice(cfg.baseurl.length);
+        return p;
+      }
+      function render(el, n) {
+        el.innerHTML = "&nbsp;&nbsp;&middot;&nbsp;&nbsp;&#128065;&nbsp;" + n + "&nbsp;views";
+      }
+
+      // Report the pageview. Localhost / LAN addresses are skipped so local previews don't
+      // pollute real numbers.
+      if (!/(^localhost$|^127\.|^10\.|^192\.168\.)/.test(window.location.hostname)) {
+        var hit =
+          "https://" + cfg.host + "/count?p=" + encodeURIComponent(window.location.pathname) +
+          "&t=" + encodeURIComponent(document.title) +
+          "&s=" + window.screen.width +
+          "&rnd=" + Math.random().toString(36).substr(2, 5);
+        try {
+          fetch(hit, { keepalive: true, mode: "no-cors", credentials: "omit" }).catch(function () {});
+        } catch (e) {}
+      }
+
+      var els = [].slice.call(document.querySelectorAll("[data-pv]"));
+      if (!els.length || !cfg.key) return;
+
+      // 1. 先从本地缓存同步渲染，刷新后与页面其他内容同时显示
+      els.forEach(function (el) {
+        var p = normPath(el.getAttribute("data-pv") || window.location.pathname);
+        try {
+          var cached = JSON.parse(localStorage.getItem(LS_KEY + p));
+          if (cached && cached.t && now - cached.t < TTL && typeof cached.n === "number") {
+            render(el, cached.n);
+          }
+        } catch (e) {}
+      });
+
+      // 2. 后台拉取最新数据并更新（异步，不阻塞页面）
+      var end = new Date();
+      var start = new Date(end.getTime() - 1000 * 60 * 60 * 24 * 365 * 5);
+      function iso(d) {
+        return d.toISOString().slice(0, 13) + ":00:00Z";
+      }
+      var url =
+        "https://" + cfg.host + "/api/v0/stats/hits?path_by_name=true&limit=500" +
+        "&start=" + encodeURIComponent(iso(start)) +
+        "&end=" + encodeURIComponent(iso(end));
+      fetch(url, { headers: { Authorization: "Bearer " + cfg.key } })
+        .then(function (r) {
+          if (!r.ok) throw new Error("gc " + r.status);
+          return r.json();
+        })
+        .then(function (d) {
+          var map = {};
+          ((d && d.hits) || []).forEach(function (h) {
+            map[h.path] = h.count;
+            map[h.path + "/"] = h.count;
+          });
+          els.forEach(function (el) {
+            var p = normPath(el.getAttribute("data-pv") || window.location.pathname);
+            var n = map[p];
+            if (typeof n !== "number") n = 0;
+            render(el, n);
+            try {
+              localStorage.setItem(LS_KEY + p, JSON.stringify({ n: n, t: now }));
+            } catch (e) {}
+          });
+        })
+        .catch(function () {});
+    })();
+  </script> </body> </html>
