@@ -139,7 +139,7 @@ bing_site_verification: # out your bing-site-verification ID (Bing Webmaster)
 # -----------------------------------------------------------------------------
 
 blog_name: Xinlu's Blog # blog_name will be displayed in your blog page
-blog_description: Notes on software engineering and agent harnessing. # blog_description will be displayed in your blog page
+blog_description: Notes on software engineering and agent harness. # blog_description will be displayed in your blog page
 permalink: /blog/:year/:title/
 lsi: false # produce an index for related posts
 future: true # allow posts with future dates/times
@@ -346,7 +346,7 @@ jekyll-archives:
       tags: "/blog/:type/:name/"
       categories: "/blog/:type/:name/"
 
-display_tags: ["java-full-stack", "agent-harnessing", "job-application", "methodology", "ai-coding"] # these tags will be displayed on the front page of your blog
+display_tags: ["java-full-stack", "agent-harness", "job-application", "methodology", "ai-coding"] # these tags will be displayed on the front page of your blog
 display_categories: ["career-planning", "technology-stack"] # these categories will be displayed on the front page of your blog
 
 # -----------------------------------------------------------------------------

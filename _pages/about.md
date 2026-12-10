@@ -29,6 +29,8 @@ latest_posts:
 
 Hi, I am Xinlu Gu (谷昕璐).
 
-I am an undergraduate student in Software Engineering at [Anhui University](https://www.ahu.edu.cn/). I am especially interested in software engineering and agent harnessing. 
+I am an undergraduate student in Software Engineering at [Anhui University](https://www.ahu.edu.cn/). I am especially interested in software engineering and agent harness. 
 
-I write technical notes on my blog and warmly welcome conversations on these topics.
+My technical stack centers on agent harness and backend development. I study how to build and deploy useful agents, and utilize backend technologies to improve the performance and scalability of agent systems. 
+
+I write technical notes on my blog and warmly welcome conversations on these topics. I am interested in future discussions and employment opportunities related to agent harness and backend development.
