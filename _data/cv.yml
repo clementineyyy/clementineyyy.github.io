@@ -43,16 +43,32 @@ cv:
         #   - Relativity
         #   - Description 2.
 
+    # Interests:
+    #   - name: Software Engineering
+    #     icon: fa-solid fa-tag
+    #     keywords: "Databases, Distributes Systems, Software Architecture"
+
+    #   - name: Agent Harness
+    #     icon: fa-solid fa-tag
+    #     keywords: "Personal Agent, Context Engineering, Memory System, Agent Orchestration, Prompt Engineering"
+
     Skills:
       - name: Software Engineering
         level: 
         icon: fa-solid fa-laptop-code
-        keywords: "To be continued"
+        keywords: "Databases, Software architecture, Cache, Sandbox, Microservices architecture, Event-driven architecture, Message queue"
 
-      - name: Agent Harnessing
+      - name: Agent Harness
         level: 
         icon: fa-solid fa-robot
-        keywords: "To be continued"
+        keywords: "Personal agent, Context engineering, Memory system, Agent orchestration, Prompt engineering, Tool management"
+
+    # Projects:
+    #   - name: 
+    #     summary: 
+    #     highlights:
+    #       - 
+    #       - 
 
     Languages:
       - name: Chinese
@@ -63,19 +79,3 @@ cv:
 
       - name: Python, C/C++
         summary: "Programming languages"
-
-    Interests:
-      - name: Software Engineering
-        # icon: fa-solid fa-tag
-        # keywords: ""
-
-      - name: Agent Harnessing
-        # icon: fa-solid fa-tag
-        # keywords: ""
-
-    Projects:
-      - name: 
-        summary: 
-        highlights:
-          - 
-          - 
