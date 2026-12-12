@@ -17,6 +17,9 @@ toc:
 ---
 
 # codex架构
+一个thread可以理解为一次长期任务会话，里面包含多个turn，每个turn是一次用户输入或自动推进触发的模型执行周期；thread还携带运行时配置、权限、工作目录、模型选择、协作模式和来源信息，使resume、fork、App Server、多代理协作成为可能
+
+
 ## agent loop循环
 * <mark>模型继续调用tool_call，循环会继续</mark>：tool_call会导致needs_follow_up = true，从而使agent loop继续 (去执行工具，把结果喂回模型，下一轮模型看到工具调用执行结果之后再决定下一步)；因为<mark>上一轮循环请求的工具调用，会在当前这个处理流程内立即被派发并执行完成，但执行结果FunctionCallOutput只会在下一次模型采样请求/下一轮LLM调用的输入历史中才能被模型看到</mark>；存在情况导致循环提前终止，用户看到的LLM输出不完整
 * <mark>模型不调用tool_call，循环是否结束取决于needs_follow_up标志：模型没有继续调用工具tool_call，任务也不一定立刻结束</mark>，主循环还要确认：有没有用户刚补充的要求、有没有尚未处理的错误、LLM用end_turn表示有没有说完 (在LLM API中由模型提供商返回，harness不自己解析LLM的输出内容来判断话有没有说完，有的模型不提供这个字段)以及停止前的检查是否允许结束；如果用户追加了要求、或者停止前的钩子Stop Hook补入了需要继续处理的内容、或者end_turn表示LLM还没说完，agent可能再执行一轮

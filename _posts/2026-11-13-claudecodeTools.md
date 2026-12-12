@@ -113,6 +113,8 @@ step2. 使用SentenceTransformer's all-MiniLM-L6-v2 model或其他模型，将�
 
 step3. 开始语义搜索。先把LLM以自然语言表示的搜索请求 (比如"I need to check the weather" or "calculate investment returns" )映射到相同的向量空间，再计算请求向量和每个工具向量之间的余弦相似度，排序之后选出最相关的Top-N个工具
 
+step4. <mark>一旦一个deferred工具 (如MCP工具)通过ToolSearchTool被发现，它就会持续可见、发现后被记住、完整schema出现在下一轮请求的tools字段中，模型可以直接调用</mark>，~~后续使用不需要再次调用ToolSearchTool~~
+
 ## 与codex不同
 codex在普通模式下，如果不使用tool_search，模型永远只能看到和调用Direct/DirectModelOnly级别的工具
 
@@ -260,13 +262,15 @@ step5. code execution代码执行过程结束，Claude提供最终回复
 每个skill是一个文件夹，里面放一个SKILL.md文件，文件开头有一段frontmatter (用两条横线包起来的元信息，里面有名字name和一句话描述description)；skill可以放在claude code内置目录、~/.claude/skills/用户目录 (用户级skill)、项目仓库.claude/skills/ (项目级skill)、插件、MCP远程服务器动态提供
 
 ## 渐进式披露
+使用skillTool调用skill，SkillTool本身的schema中会列出可用skill名称，如果skill池发生变化 (比如新增/删除skill),SkillTool的description或输入schema可能会变化，这会导致tools数组字节变化，从而bust掉从system开始的prompt cache前缀；<mark>但SKILL.md内容作为SkillTool执行产生的newMessages，会被追加到上下文messages数组的末尾，这不会破坏已有的prompt cache前缀稳定性</mark>
+
 step1. <mark>启动时只加载所有skill的名字和一句话描述，拼成清单、常驻上下文</mark>，~~正文一个字都不读~~，跟着系统提醒system-reminder一起送进上下文；Promise.all并行扫描所有技能目录，结果缓存：
 * 上下文工程：
   * 单条skill结果限制：单条描述的硬上限是250个字符，超了直接截断
   * 整份skill清单结果限制：规定整份skill清单的预算只有上下文窗口的1%，超了直接截断；如果用户的skill实在太多、依然装不下，就使用降级方案：先尝试全量描述，超预算就按剩余空间把每条描述等比截短；再不行就走最极端的路线，第三方skill只留名字，描述全砍；但是官方内置skill的描述永远不被等比缩短/截断
 * <mark>LLM怎么知道调用哪个skill：这里是skills在调用前唯一被LLM看到的地方，只是相信模型自己能看懂然后自觉调用</mark>，~~不需要任何检索~~；模型有时候会想起来但懒得用，看到匹配的skill，却自己顺手把活干了，所以在SkillTool的工具说明里规定只要有skill跟用户请求匹配上，调用它就是一票否决级的硬性要求，必须先调skill再说别的，绝不允许嘴上提到skill却不真正调用
 
-step2. 模型判断当前任务需要使用skills时才完整读SKILL.md文件：包装成一条用户消息user message，直接插进了对话流 (但界面上不会像真的用户发言一样刷出来)；~~而不是作为system prompt插入，因为系统提示词在整个会话里是要反复使用的，考虑到缓存命中计费规则，改动它会导致提示词缓存Prompt Cache大面积失效，每轮都重新计费，而追加一条消息是纯增量，前面的缓存一点不伤~~
+step2. 模型判断当前任务需要使用skills时才完整读SKILL.md文件：skill产生的输出作为tool_result回到主对话，和普通工具结果一样包装成一条用户消息user message，直接插进了对话流 (但界面上不会像真的用户发言一样刷出来)；~~而不是作为system prompt插入，因为系统提示词在整个会话里是要反复使用的，考虑到缓存命中计费规则，改动它会导致提示词缓存Prompt Cache大面积失效，每轮都重新计费，而追加一条消息是纯增量，前面的缓存一点不伤~~
 
 step3. 附录references&scripts按需读取
 

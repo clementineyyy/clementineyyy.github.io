@@ -178,7 +178,8 @@ MCP工作流程：
 
 |  | Codex | Claude Code | Pi |
 |:---:|:---:|:---:|:---:|
-| 怎么暴露工具？ | 请求体tools字段存储模型直接可见的工具；若需要调用其他工具，则采用tool_search工具来搜索发现并保留工具定义在<u>input数组</u>中 | 请求体tools字段存储经规则过滤后模型可直接调用的工具；若需要调用其他工具，则采用<mark>延迟加载</mark>ToolSearchTool工具来搜索发现并将工具定义加入<u>请求体tools字段</u> | 根据一系列规则筛选工具，将其与system message累计的历史增量做差分增量声明，与历史system message总结出完整工具列表供LLM调用；LLM可工具搜索发现system message之外的工具并将其加入toolsAdded和<u>system message</u>中 |
+| 怎么暴露工具？ | 请求体tools字段存储模型直接可见的工具；若需要调用其他工具，则采用tool_search工具来搜索发现并保留工具定义在<u>input数组</u>中 | 请求体tools字段存储经规则过滤后模型可直接调用的工具；若需要调用其他工具，则采用延迟加载ToolSearchTool工具来搜索发现并将工具定义加入<u>请求体tools字段</u> | 根据一系列规则筛选工具，将其与system message累计的历史增量做差分增量声明，与历史system message总结出完整工具列表供LLM调用；LLM可工具搜索发现system message之外的工具并将其加入toolsAdded和<u>system message</u>中 |
+| 工具延迟加载可见性 | 延迟加载的工具被发现后不加入可见工具列表的，<u>每次都需要重新调用tool_search才能再次发现</u> | 延迟加载的工具被发现后，工具定义进入tools字段、无需再次工具搜索 | 延迟加载的工具被发现后，工具定义进入可见工具列表、无需再次工具搜索 |
 | 决定是否调用工具、调用什么工具 | tool_choice参数+提示词+LLM自行判定 | tool_choice参数+提示词+LLM自行判定 | 提示词+LLM自行判定 |
 | 工具可见但拒绝执行的拦截机制 | Guardian策略审批和用户交互式审批 | hasPermissionsToUseTool：运行时权限检查 | 默认不实现beforeToolCall钩子接口，需要开发者自行实现；因此默认工具一旦可见，模型就能看到并生成调用 |
 | 工具并行执行调度 | 实际由读写锁来控制 | 工具分成并行分组和串行分组，由Python中的asyncio.gather或JavaScript中的Promise.all来控制并行 | 任务调度器scheduler+allSettled连接策略等待全部完成才汇总返回+每个tool_call一个独立任务、独立运行 |
@@ -189,6 +190,7 @@ MCP工作流程：
 | 工具调用结果返回类型 | 包装成ResponseInputItem::FunctionCallOutput返回给模型 | 包装成user message返回给模型 | 包装成ToolResultMessage返回给模型 |
 | 长工具调用交互 | LLM/用户可以通过process_id向已经在运行的进程继续发送输入 | 不允许边运行边交互输入 | 不支持持续stdin交互 |
 | 长工具调用跟进 | 流式输出、事件广播 | 轮询 | 流式输出、事件监听 |
+| skill载入位置 | Skill catalog渐进式披露的结果追加到上下文最后 | skill产生的输出作为tool_result回到主对话，和普通工具结果一样包装成一条用户消息user message |  |
 | skills过长处理策略 | 单条skill结果截断+整份skill清单<u>元数据</u>截断+优先级排序保留skill | 单条skill结果截断+整份skill清单结果截断+分级降级方案 | 无 |
 | MCP工具暴露策略 | 延迟加载机制 | 延迟加载机制 | 暴露所有MCP工具 (需自行额外设置过滤钩子) |
 

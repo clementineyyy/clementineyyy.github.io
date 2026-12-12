@@ -77,7 +77,7 @@ incremental_tools (是否增量模式)和use_responses_lite (是否使用Lite协
 </div>
 
 * Responses Lite协议：<mark>工具定义 (name、description、parameters等)</mark>不放在请求顶部tools字段 (tools字段始终为None)，而是作为一条role: "developer"的AdditionalTypes历史项塞进input数组。作用是符合OpenAI Responses Lite协议的要求。缺点是不支持并行工具调用，模型一次只能调用一个工具
-* 普通协议 (默认)：<mark>工具定义 (name、description、parameters等)</mark>直接作为HTTP请求的顶级tools字段，一次性发给模型，每次请求都带上完整工具列表
+* 普通协议 (默认)：<mark>工具定义 (name、description、parameters等)直接作为HTTP请求的顶级tools字段</mark>，一次性发给模型，每次请求都带上完整工具列表
 
 ## tool_search工具搜索机制
 ### 使用条件
@@ -94,7 +94,9 @@ incremental_tools (是否增量模式)和use_responses_lite (是否使用Lite协
 ### tool_search过程
 1. 搜索：self.search(query, limit)会根据模型指定的文本查询关键词query，(基于BM25算法)在注册表中查找所有符合条件的Deferred/DeferredModelOnly工具，返回最多limit个工具的完整定义，包括名称、描述、参数Schema等
 2. 处理：搜索到的工具定义LoadableToolSpec被序列化为JSON，放入ResponseItem::ToolSearchOutput中，作为一次工具调用的输出加入对话历史
-3. 调用：在同一个turn的while循环中，模型会读取input 数组里的tool_search_output消息，里面包含了搜索到的工具完整定义 (名称、描述、参数Schema)。模型基于这些信息，可以输出针对这些工具的调用。(搜索到的工具只以tool_search_output历史消息的形式存在，不会出现在HTTP请求顶层的tools字段，也不会出现在input的AdditionalTools项中)
+3. 调用：在同一个turn的while循环中，模型会读取input数组里的tool_search_output消息，里面包含了搜索到的工具完整定义 (名称、描述、参数Schema)。模型基于这些信息，可以输出针对这些工具的调用
+  * <mark>搜索到的工具只以tool_search_output历史消息的形式存在，不会出现在HTTP请求顶层的tools字段，也不会出现在input的AdditionalTools项中</mark>，以此保持前缀稳定性
+  * tool_search发现的工具~~不是永久加入可见工具列表的~~，而是每次都需要重新调用tool_search才能再次发现
 
 ### 与Claude Code不同 {#diff}
 如果不使用tool_search，Claude Code的deferred工具直接出现在请求体中，依然可以被LLM调用
@@ -171,7 +173,6 @@ ResponsesApiRequest请求中的parallel_tool_calls字段表示支持并行，模
 * 分段返回：只等待一小段时间，在这段时间内产生的所有输出会被收集到HeadTailBuffer中 (头尾保留、中间丢弃、单进程1MB上限截断)，时间到期后，不管进程是否已经退出，都立即返回收集到的中间结果输出片段给LLM
 * 持续通信、跟进与交互：LLM/用户可以通过process_id向已经在运行的进程继续发送输入，操作前需要通过stdin_approval进行权限审查；审批通过后，输入被写入进程的stdin管道，进程可以继续读取并执行
 
-
 <div class="row mt-3">
     <div class="col-12 mt-3 mt-md-0">
         {% include figure.liquid loading="eager" path="assets/img/learningRoute/longrun.png" class="img-fluid rounded z-depth-1" %}
@@ -195,17 +196,16 @@ ResponsesApiRequest请求中的parallel_tool_calls字段表示支持并行，模
   * 返回搜索输出给模型
 
 # Skills
-按需加载
 
 ## skills使用
-skill的核心是SKILL.md，也可以携带脚本、参考资料、模板和其他资源；codex会根据SKILL.md中的description字段来判断什么时候应该使用skill，所以要写清skill做什么、什么时候用、产出什么
+skill的核心是SKILL.md文件，也可以携带脚本、参考资料、模板和其他资源；codex会根据SKILL.md中的description字段来判断什么时候应该使用skill，所以要写清skill做什么、什么时候用、产出什么
 
-codex启动时先看每个skill的名称和描述，当用户任务与描述匹配，或者用户显式斜杠命令调用某个skill时，它才读取完整正文，正文里引用的长资料和脚本，也可以继续按需读取或执行
+codex启动时先看每个skill的名称和描述，当用户任务与描述匹配，或者用户显式斜杠命令调用某个skill时，它才读取完整正文，正文里引用的长资料和脚本，也可以继续按需读取或执行；SKILL.md相关的元数据、技能名称、描述等渐进式披露的结果追加到上下文末尾
 
 ## 创建skills
 Codex里内置了/skill-creator，加上用户提示词可以直接创建skill
 
-## skills加载策略-上下文工程相关
+## skills截断策略-上下文工程相关
 * 单条skill结果限制：包括SKILL.md主要提示内容上限 (超出会截断并发出警告"Skill ... exceeded the main prompt context limit")、目录中技能描述上限、技能名称和路径上限
 * 整份skill清单结果限制：有元数据预算 (占上下文窗口比例/token/字符)上限，超预算的skill会被省略，不进入模型可见清单
 * 如果skill太多占满上下文窗口/放不下：按scope优先级排序 (system>admin>repo>user>none，优先级高的排在前面、优先保留)，先保留最小成本的无描述 (只有名称和定位符)条目，剩余预算按描述字符分配，超限不够描述的直接省略描述但保留名称、并在清单末尾提示省略数量

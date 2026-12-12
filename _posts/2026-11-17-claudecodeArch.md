@@ -114,6 +114,11 @@ Plan Mode是一个更精细的两阶段工作流：复杂任务先规划、再�
 
 # 上下文工程
 ## 上下文里有什么
+上下文结构大致为：
+* [system message](#系统提示词)
+* tools字段、工具schemas (在系统提示词之外)
+* messages对话历史
+
 <div class="row mt-3">
     <div class="col-12 mt-3 mt-md-0">
         {% include figure.liquid loading="eager" path="assets/img/learningRoute/content.png" class="img-fluid rounded z-depth-1" %}
