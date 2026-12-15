@@ -3,7 +3,7 @@ layout: post
 title: Codex工具调用&skills源码深入解析
 date: 2026-11-13 15:29:00
 description: 本文结合codex源码，详细分析了codex工具调用的方案设计、选择理由和实现细节。
-tags: agent-harnessing
+tags: agent-harness
 categories: technology-stack
 citation: true
 giscus_comments: true

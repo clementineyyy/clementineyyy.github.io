@@ -3,7 +3,7 @@ layout: post
 title: 工具调用、Skills&MCP学习笔记
 date: 2026-11-10 21:18:00
 description: 本文整理了agent harness中工具调用的学习笔记。
-tags: agent-harnessing
+tags: agent-harness
 categories: technology-stack
 citation: true
 giscus_comments: true
@@ -16,7 +16,11 @@ toc:
 
 ---
 
-# 何时需要调用工具？
+一次工具调用tool call，本质上不过是“另一段模型能预测的token序列”；模型并不需要长出什么新本领，它还是在做老本行：预测下一段文字，只不过这段文字不是给人看的答案，而是一段结构化的指令，写明了“我要调用哪个工具、传什么参数”
+* 语言模型Language Model：只管token进、token出，它负责推理、决定“调哪个工具、传什么参”，生成那段tool call文本
+* Harness框架/控制器：负责解析、校验、真正执行这个调用，再把执行结果作为“观察”喂回给模型
+
+# 何时/为什么需要调用工具？
 * 需要进行外部动作并且有产出：比如发邮件、写文件、上传一个记录，模型只能描述这些动作，但是只有工具才能执行动作
 * 最新/外部数据：当前价格、今天天气、数据库的内容，任何训练数据之外的信息都需要一个工具来获取
 * 结构化输出&使输出的形状有保证：比如需要有特定字段的JSON类来存储信息，而不是一大段文字，工具的参数Schema可以保证输出的结构化
@@ -26,11 +30,21 @@ toc:
   * 交互是一次性的Q&A，模型不需要有任何产出、也不需要执行/操作任何东西
   * 工具调用带来的延迟远远超过了一次回复的成本：每个工具调用都是一次额外的往返；对于轻量级任务，工具调用带来的开销可能超过任务本身
 
+<div class="row mt-3">
+    <div class="col-12 mt-3 mt-md-0">
+        {% include figure.liquid loading="eager" path="assets/img/learningRoute/whyTools.png" class="img-fluid rounded z-depth-1" %}
+    </div>
+</div>
+<div class="caption">
+    工具的好处，但是只有当工具的收益超过延迟、成本、失败率和风险时，才去调用它
+</div>
+
 # 工具调用步骤
 1. 定义与注入：应用将<mark>工具的名称、描述和参数Schema</mark>连同用户提示词一起，作为请求发送给模型
 2. 模型决策与生成：模型分析上下文，判断是否需要调用工具。如果需要，它会<mark>生成一段结构化的调用指令tool_use block，明确指定要调用的工具名、唯一的id和对应的参数</mark>（例如 {"name": "get_weather", "arguments": {"city": "上海"}}）
 3. 应用端执行：应用接收到这段tool_use指令后，解析出工具名和参数，然后在本地或通过API真正执行对应的函数或代码
 4. 结果回传：应用将工具的执行结果作为一条新的消息<mark>tool_result block，追加回对话上下文中</mark> (在python中，上下文是一个list，所以直接append就可以；并且assistant的tool_use message和user返回tool_result message之间不可以插入任何其他信息，所以返回的user message中的其他文本信息必须放在所有tool_result的后面)；并且tool_result block中的tool_use_id需要和tool_use block中的id保持一致
+   * 工具执行完的结果用一个role: “tool”的消息带上同一个tool_call_id 回来。这个配对在并行调用时尤其关键——好几个调用同时飞出去，全靠 ID 认领各自的结果。这里 Neubig 分享了一个血泪细节：有些头部大模型的 API，如果你的历史里有一个 tool call 没有配对的 tool result，它会直接判定 “这是非法历史”，拒绝再给你生成任何输出。实践中很常见的踩坑是：assistant 刚发起调用，你的程序突然崩了、没来得及写回结果，等你 resume，历史里缺了那个结果 — 大模型就罢工给你看
 5. 模型生成最终回答：模型看到工具返回的结果tool_result后，结合这个新信息，生成最终的自然语言回复给用户
 
 <div class="row mt-3">
@@ -42,6 +56,15 @@ toc:
     工具调用的基本流程，以ReActLoop为例。在工具调用前，LLM往往会先回复用户它正在干什么，所以LLM的输出内容中不止有text类型的block，还有tool_use类型的block。如果有多个独立的工具调用请求，那么LLM生成的回复中会包含多个tool_use block并被循环处理、保存调用结果，程序需要在一个user message中返回当前请求中所有工具调用的结果，而不能是在分别的user message中分开返回tool_result
 </div>
 
+# 从函数到工具
+一个库API (比如weather_lib.py里的get_weather(city, units))是进程内的、带类型的编程接口，调用方和函数在同一个进程里，Python直接提供名字、参数、类型、返回类型；但它还不能远程调用，要变成网络服务，还差地址、协议、序列化和鉴权，FastAPI把库函数一键绑成REST端点，FastAPI的好处在于：
+* 鉴权：加个API key，没有key的人就调不了你的接口、可以保护你的私有数据
+* 免费得到JSON Schema：整个API能被表达成一份OpenAPI描述、里面嵌着JSON Schema，这份描述可以原样喂给语言模型，模型就知道哪些调用是允许的
+
+# 怎么保证模型不吐出坏掉的JSON
+语言模型并不保证生成格式正确的工具调用，最典型的翻车就是JSON 少了个右括号、解析器直接抛异常、数据拿不出来；解决方法就是约束解码、用JSON Schema表达；不过约束只保证形式，不保证真实性、权限、工具选择是否恰当、或任务是否成功，一个能被解析成Python的字符串，跑起来照样可能是错的
+
+如何实现约束：上下文无关文法表达JSON Schema (因为JSON可以任意深地嵌套)，正则文法的有限状态自动机解析不了上下文无关文法，于是引入下推自动机pushdown automaton，给自动机加一个栈；状态负责追踪当前在哪条规则上，栈负责记住嵌套的规则该返回到哪里，一个记局部位置，一个记任意深的嵌套；具体来说，每当LLM预测下一个token的logits，就拿文法查一遍，合法的token记1，非法的记0，把所有非法token的logit设成负无穷，再重新归一化，于是概率只落在合法token上，这样就保证生成合法输出
 
 # 工具如何暴露给LLM？
 
@@ -53,6 +76,7 @@ toc:
     * [工具检索Tool Search](#semanticSearch)：先用一个轻量级的检索步骤/检索工具 (结合关键词BM25&语义Embeddings或regex)，从全量工具库中筛选出最相关的Top-N候选工具，然后再把这Top-N个工具的定义交给模型做最终选择$\rightarrow$工具披露可以不是一次性配置：记录搜索命中率、最终调用率、误选率和工具描述占用的token之后，可以发现哪些工具应该默认出现并提供完整声明 (高频、低风险、输入稳定的工具)、哪些工具更适合按需加载 (低频、高风险、描述很长的工具)
     * 好处：节省上下文的消耗
     * 可改进空间：
+
 <div class="row mt-3">
     <div class="col-12 mt-3 mt-md-0">
         {% include figure.liquid loading="eager" path="assets/img/learningRoute/improve.png" class="img-fluid rounded z-depth-1" %}
@@ -107,12 +131,22 @@ harness[不用RAG来检索代码的原因见我的RAG笔记](https://clementiney
 
 SKILL.md通常分成两部分：
 * YAML Frontmatter：给模型或框架看的元数据，含有各种字段
-* Markdown正文：给agent执行任务时看的详细说明
+* Markdown正文：给agent执行任务时看的详细说明、详细写清怎么用
+
+<div class="row mt-3">
+    <div class="col-12 mt-3 mt-md-0">
+        {% include figure.liquid loading="eager" path="assets/img/learningRoute/skills.png" class="img-fluid rounded z-depth-1" %}
+    </div>
+</div>
+<div class="caption">
+    一个技能包的标准结构
+</div>
+
 
 ## 渐进式披露
-将技能信息分为三个层次，智能体按需逐步加载，既确保必要时不遗漏细节，又避免一次性将过多内容塞入上下文窗口，避免模型面对太多技能时更难选择
+将技能信息分为三个层次，智能体按需逐步加载，既确保必要时不遗漏细节，又避免一次性将过多内容塞入上下文窗口，避免模型面对太多技能时更难选择；技能太多会拖累性能，因为即使元数据很短，加入无关技能也会拉长上下文、分散模型注意力，所以要控制技能数量
 
-step1. 元数据Metadata：每个技能都存放在一个独立的文件夹中，核心是一个名为SKILL.md的Markdown文件，这个文件必须以YAML格式的Frontmatter开头，定义技能的基本信息；当<mark>智能体启动时，它会扫描所有已安装的技能文件夹，仅读取每个SKILL.md的frontmatter部分，将这些元数据加载到系统提示词中；而MCP实现中，当客户端连接到一个服务器时，通常会通过tools/list请求获取所有可用工具的完整工具定义JSON Schema (一次性加载全部)</mark>
+step1. 元数据Metadata：每个技能都存放在一个独立的文件夹中，核心是一个名为SKILL.md的Markdown文件，这个文件必须以YAML格式的Frontmatter开头，定义技能的基本信息；当<mark>智能体启动时，它会扫描所有已安装的技能文件夹，仅读取每个SKILL.md的frontmatter部分，将name和description加载到系统提示词中；而MCP实现中，当客户端连接到一个服务器时，通常会通过tools/list请求获取所有可用工具的完整工具定义JSON Schema (一次性加载全部)</mark>
 
 <div class="row mt-3">
     <div class="col-12 mt-3 mt-md-0">
@@ -120,12 +154,12 @@ step1. 元数据Metadata：每个技能都存放在一个独立的文件夹中�
     </div>
 </div>
 <div class="caption">
-    测试skill触发是否稳定
+    测试skill触发是否稳定，skill完全取决于模型根据上下文判断该不该触发
 </div>
 
 step2. 指令instructions：当智能体通过分析用户请求，判断某个技能与当前任务高度相关时，会读取该技能的完整SKILL.md文件内容，将详细的指令、注意事项、示例等加载到上下文中
 
-step3. 脚本与参考Scripts&References：对于更复杂的技能，SKILL.md可以引用同一文件夹下的其他文件：脚本、配置文件、参考文档等，智能体仅在需要时才加载这些资源；这样设计的好处：
+step3. 脚本与参考Scripts&References：对于更复杂的技能，SKILL.md可以引用同一文件夹下的其他文件：脚本、配置文件、参考文档等，智能体仅在需要时才加载这些资源 (只把脚本输出~~而非代码本身~~读进上下文)；这样设计的好处：
 * 无限的知识容量：通过脚本和外部文件，技能可以"携带"远超上下文限制的知识。例如，一个数据分析技能可以附带一个1GB的数据文件和一个查询脚本，智能体通过执行脚本来访问数据，而无需将整个数据集加载到上下文中
 * 确定性执行：复杂的计算、数据转换、格式解析等任务交给代码执行，避免了LLM生成过程中的不确定性和幻觉问题
 
@@ -151,7 +185,19 @@ MCP不仅可以暴露工具，MCP可以暴露的范围包括：
 * Prompts可复用的提示词模板/工作流模板：由用户显式选择，触发某种模板化工作流
 
 ## MCP的作用
-MCP (Model Context Protocol)提供了一套跨应用、跨框架、跨宿主都能复用的统一连接标准/通信规则，<mark>让不同agent/AI应用可以用相同、统一的方式发现和调用不同的外部工具和数据源 (重点是标准化接入和跨应用复用)</mark>，~~而不需要每接入一个外部系统，都要单独定义工具说明、参数格式和返回结果，也不用每个AI应用都重复接一遍外部系统 (例如同样是接GitHub、Slack、数据库、文件系统，cursor要写一套，claude code要写一套，自研agent平台又要写一套)~~；MCP (理解为充电转换器)给AI (理解为手机)和外部工具 (理解为各国不同型号电源)之间定一个统一的插口，工具方照着协议实现一个MCP Server，任何支持MCP的AI应用都能直接插上用，不用再各家单独适配；外部服务通过MCP告诉agent自己能提供什么数据和操作，agent再根据当前任务选择对应的能力
+1. MCP (Model Context Protocol)提供了一套跨应用、跨框架、跨宿主都能复用的统一连接标准/通信规则，<mark>让不同agent/AI应用可以用相同、统一的方式发现和调用不同的外部工具和数据源 (重点是标准化接入和跨应用复用)</mark>，~~而不需要每接入一个外部系统，都要单独定义工具说明、参数格式和返回结果，也不用每个AI应用都重复接一遍外部系统 (例如同样是接GitHub、Slack、数据库、文件系统，cursor要写一套，claude code要写一套，自研agent平台又要写一套)~~；MCP (理解为充电转换器)给AI (理解为手机)和外部工具 (理解为各国不同型号电源)之间定一个统一的插口，工具方照着协议实现一个MCP Server，任何支持MCP的AI应用都能直接插上用，不用再各家单独适配；外部服务通过MCP告诉agent自己能提供什么数据和操作，agent再根据当前任务选择对应的能力
+2. 真正的价值：<mark>多一层安全/凭证代理，把凭证分开，让MCP server 去中介访问</mark>，~~而不是把上游secret直接转发给模型~~ (如果你把GitHub token直接给Agent，结果Agent哪根筋不对、把它push到了你的公开仓库，就会导致账号沦陷、仓库全被装上恶意软件。所以你要给Agent的，是一个即使泄露也相对无害的东西MCP key，真正的凭证由MCP server保管、在上游那侧使用)：
+   * MCP API key：给运行Agent的进程，用来认证进入MCP server
+   * Upstream API key (比如你的GitHub token)：只给MCP server，绝不给Agent
+
+<div class="row mt-3">
+    <div class="col-12 mt-3 mt-md-0">
+        {% include figure.liquid loading="eager" path="assets/img/learningRoute/mcp.png" class="img-fluid rounded z-depth-1" %}
+    </div>
+</div>
+<div class="caption">
+    mcp 的安全隔离价值
+</div>
 
 ## MCP架构
 客户端-服务器架构：
@@ -250,6 +296,13 @@ PTC流程：用程序编排工具调用
 1. [类似我的Ai Coding文章中的观点](https://clementineyyy.github.io/blog/2026/aicodingMethodology/#%E4%BB%80%E4%B9%88%E9%97%AE%E9%A2%98%E6%83%85%E5%86%B5%E4%B8%8B%E4%BD%BF%E7%94%A8aillm)：将大任务分解为若干个小任务，把可预测、有固定处理逻辑的部分交给代码完成
 2. PTC执行留下的轨迹/日志记录，作为RSI (Recursive Self-Improvement递归自我改进)的输入：先收集证据，再生成候选改动 (比如合并经常一起出现、输入输出边界相同且稳定的代码为一个工具)，使用历史输入回放，最后用evals和小范围发布确认改动提升了质量
 
+# Computer Use Agents
+Computer Use Agents可以是网页浏览智能体、操作桌面电脑的智能体、或者操作手机的智能体，它们和人类用的是同一个界面，即大多数应用都有的图形用户界面GUI，所以它们在和人类完全相同的空间里操作，输入是截图，动作是人类同款的点击、滚动、滑动、点按；Computer Use Agents的工作方式：
+1. Observe：给它一个用户任务，再给它一份环境观察、通常就是当前电脑或手机屏幕的截图 (也可以是其他文本表示，但前沿CUA大多用截图，也就是用户自己做这件事时看到的画面)
+2. Reason：模型输出一段推理 (通常是思维链)和一个要执行的动作 (点击、滚动、输入等)
+3. Act：基础设施执行这个动作，拿到新的观察，再送回模型；这个循环一直重复，直到模型认为完成了、或者预算用完
+
+computer use不能抢用户的鼠标，所以可以在隔离的后台会话里跑
 
 
 # 参考文献
@@ -262,3 +315,4 @@ PTC流程：用程序编排工具调用
 7. [Claude Cookbook：Tool search with embeddings](https://platform.claude.com/cookbook/tool-use-tool-search-with-embeddings)
 8. [Claude Platform Docs的Tools部分](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview)
 9. [DataWhale的Hello-Agents笔记](https://github.com/datawhalechina/hello-agents/blob/main/Extra-Chapter/Extra05-AgentSkills%E8%A7%A3%E8%AF%BB.md#agent-skills-%E4%B8%8E-mcp%E6%99%BA%E8%83%BD%E4%BD%93%E8%83%BD%E5%8A%9B%E6%89%A9%E5%B1%95%E7%9A%84%E4%B8%A4%E7%A7%8D%E8%8C%83%E5%BC%8F)
+10. [卡耐基梅隆大学Agent课程中文解读](https://mp.weixin.qq.com/s/CiL3FxeS0KpjlnSWyfRY5A)

@@ -3,7 +3,7 @@ layout: post
 title: 多智能体协作、安全机制 (钩子护栏与沙箱)深入解析
 date: 2026-11-24 16:55:00
 description: 本文详细分析了agent多智能体协作、安全机制 (钩子护栏与沙箱)的方案设计、选择理由和实现细节。
-tags: agent-harnessing
+tags: agent-harness
 categories: technology-stack
 citation: true
 giscus_comments: true

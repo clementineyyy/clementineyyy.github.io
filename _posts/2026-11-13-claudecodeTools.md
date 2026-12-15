@@ -3,7 +3,7 @@ layout: post
 title: Claude Code工具调用&skills源码深入解析
 date: 2026-11-13 15:29:00
 description: 本文结合Claude Code源码，详细分析了Claude Code工具调用&skills的方案设计、选择理由和实现细节。
-tags: agent-harnessing
+tags: agent-harness
 categories: technology-stack
 citation: true
 giscus_comments: true

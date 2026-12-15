@@ -3,7 +3,7 @@ layout: post
 title: Personal Agent：面向个人的智能体
 date: 2026-11-29 09:30:00
 description: 本文是作者开发的Personal Agent项目文档。
-tags: agent-harnessing ai-coding
+tags: agent-harness ai-coding
 categories: technology-stack
 citation: true
 giscus_comments: true
@@ -38,6 +38,9 @@ npm run start --workspace=pi-personal-agent
 无论用手机还是电脑，通过聊天软件还是网页与Agent对话，你都在延续同一段交流，无需为不同话题或任务反复创建、切换会话。它保留当前讨论、近期消息和进行中任务的短期上下文，也持续整理你的偏好、项目背景和历史决定等长期记忆。切换话题、隔天回来或收到主动提醒时，都可以接着聊；后台任务的进度和结果也会回到这里
 
 让agent运行在云端服务器上来解决这个问题，[github issue 3](https://github.com/clementineyyy/pi/issues/3)；可以操作本地PC，[github issue 18](https://github.com/clementineyyy/pi/issues/18)
+
+踩过的坑：
+1. 用户提示词“在我本地PC的"D:\桌面\AI交互疑惑.txt"中写入“hello world””，但是<mark>工具路由</mark>错了：模型把 PC 文件写入请求交给了云端的 write 工具；云端 write 工具受项目工作空间边界约束，不能写服务器项目目录之外的路径。这个边界本身正常；错误在于模型先把你的本地 PC 路径当成云端项目文件处理。它随后虽然也调用了 PowerShell，却没有完成指定文件写入，反而回到云端 write 并询问你换路径，见[codex 会话](https://chatgpt.com/s/cx_6b20a908b00c819185b044ce9f69e036)：解决办法是工具路由harness检查+提示词明确云端路径和本地PC路径不同、使用指令不同
 
 ## 任务执行时仍可对话
 在资料研究、代码测试或文件处理期间继续提问、补充条件、调整优先级或取消任务，无须等上一项任务完成
@@ -78,7 +81,7 @@ Agent 的唤醒来源包括：​
 ## 记忆系统-长期记忆更懂你
 记忆系统一定要做好了，不然personal agent不懂用户；项目资料、学习笔记、工作计划和历史决定关联起来，也记录从日常交流中逐步了解的偏好与工作习惯，便于你查阅、纠正和复用；它还可以把验证有效的步骤整理成可复用的 Skill、脚本或工作流程，减少重复检索和准备。在适合的任务上，复用已有成果有机会减少执行时间与 Token 消耗
 
-还没做
+见[github issue 40](https://github.com/clementineyyy/pi/issues/40)，目前准备所有记忆一定等用户确认之后再保存，宁愿不存记忆也不要存错误记忆；个人偏好、性格等用户相关记忆随任务载入，任务专属记忆按需读取。记忆按类别放入不同文件夹，每个文件夹用一个 index.md 介绍其中的记忆，Personal Agent 根据当前任务继续读取相关文件
 
 
 ## 提示词构建
@@ -95,7 +98,13 @@ Agent 的唤醒来源包括：​
 
 
 ## 有效指标
-好用程度方面：~~不看日活，不看token 消耗量~~，看托管的事务数
+### 好用程度方面
+~~不看日活，不看 token 消耗量，不看用户时长，因为 Personal Agent 并不是靠贩卖注意力来产生营收的~~，和用户信任程度相关；Personal Agent 经典用户画像是高频打开，但每次的使用时长极低，背后负责处理任务的机器 24 小时连轴转，因为被塞满了各种任务：
+1. 看托管的事务数；Personal Agent 的钱，来自用户为“把事办成”付的费，或者是个人版按月订阅/企业那边已经开始按结果收钱。而对于交互和时长，那都是烧的雪花花的 token，尽可能少吧；又可以分为：
+  * 用户交给它办了多少件事，比如托管率：多少用户在托管
+  * 它办成了多少件，比如完成率：交出去的事，办成了几成
+  * 按事算的留存 (和主动服务相关)：一件事托管 30 天后，还在不在 AI 手里
+3. 看用户打开次数：Personal Agent 把事情办得越好，用户需要打开它的次数就越少；一个交代完事情、之后再没打开过的用户，在日活报表里叫沉默用户，可这位用户用得最好
 
 ### 成本方面
 计算、显示并优化缓存命中率：涉及到上下文和系统提示词的设计，具体见[Prompt cache可讲的点](https://www.cnblogs.com/informatics/articles/22755067)

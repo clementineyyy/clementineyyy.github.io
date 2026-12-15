@@ -3,7 +3,7 @@ layout: post
 title: Claude Code系统架构、上下文管理和记忆系统深入解析
 date: 2026-11-17 13:54:00
 description: 本文结合Claude Code源码，详细分析了Claude Code系统架构、上下文管理和记忆系统的方案设计、选择理由和实现细节。
-tags: agent-harnessing
+tags: agent-harness
 categories: technology-stack
 citation: true
 giscus_comments: true
@@ -440,7 +440,7 @@ idea：不堆复杂度，把已经成熟的简单组件 (文件系统+LLM)组合
   * description是一句话摘要，专门用于检索时的相关性匹配
   * type标记四类型之一： user/feedback/project/reference
 * MEMORY.md是一个不超过200行并且小于25KB (同时限定字节数是为了避免一条索引就是一行超长字符串的情况)的轻量目录，只维护索引链接和一行描述；不能太长因为MEMORY.md始终加载进system prompt
-* agent/model在prompt里默认只保证看到<mark>MEMORY.md (始终加载到system prompt中)，除session memory外其他3个memory层级都有MEMORY.md</mark>，但4个层级的加载/导入时机不同：
+* agent/model在prompt里默认只保证看到<mark>MEMORY.md文件 (始终加载到system prompt中)，除session memory外其他3个memory层级都有MEMORY.md文件</mark>，但4个层级的加载/导入时机不同：
   * <mark>auto memory的MEMORY.md始终载入system prompt</mark>
   * <mark>session memory是按需读取的会话摘要文件</mark>，而~~不是每轮都自动注入的system prompt片段，它没有MEMORY.md和独立记忆文件~~，<mark>只是一个单一文件summary.md在特定场景下被主动读取</mark>
   * agent memory<mark>只加载当前活跃agent配置的scope下的MEMORY.md文件，并赋予agent文件工具权限</mark>

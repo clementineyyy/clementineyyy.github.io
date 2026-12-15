@@ -3,7 +3,7 @@ layout: post
 title: Codex系统架构、上下文管理和记忆系统深入解析
 date: 2026-11-17 13:54:00
 description: 本文结合Codex源码，详细分析了Codex系统架构、上下文管理和记忆系统的方案设计、选择理由和实现细节。
-tags: agent-harnessing
+tags: agent-harness
 categories: technology-stack
 citation: true
 giscus_comments: true
@@ -27,7 +27,6 @@ toc:
   * 若当前有一个可被steer插队的active turn，<mark>新消息会被steer插入当前正在运行的turn的pending_input中，立即中断当前正在进行的工具调用等待 (已发出的工具调用会收到取消信号，具体是否立即停止取决于各tool自身实现)，然后在同一个turn内继续采样、把新消息作为后续输入</mark>
   * 若当前active turn不可steer，新消息不会被插入当前 turn
   * 若当前没有active turn：则启动一个全新turn来处理新消息
-  * 
 
 
 <div class="row mt-3">
@@ -274,7 +273,7 @@ step3. (阶段二)跨thread (即跨任务)整理记忆&全局记忆合并：把�
   * 需要更新时，spawn agent启动一个专门的独立的整理agent实例；没有变化且现有产物通过检查，就可以跳过本次整理；整理agent本身还是临时内部任务，会关闭再次生成和读取记忆、递归协作等能力，避免整理过程再次触发自己
   * 所以阶段二的产出不存回数据库的stage1_outputs表，阶段二读取数据库的stage1_outputs表作为输入，将结果写入文件系统的内存工作区 (.md文件)；阶段二产出的记忆工作区中的文件包括：
     * memory_summary.md：阶段二最终输出的高密度索引汇总记忆，记忆加载时直接读取此文件、<mark>注入到system prompt中</mark>
-    * MEMORY.md：耐用的检索导向手册，比memory_summary.md更详细、更具体，但比raw_memories.md更精炼
+    * MEMORY.md文件：耐用的检索导向手册，比memory_summary.md更详细、更具体，但比raw_memories.md更精炼
     * raw_memories.md：阶段二同步阶段从数据库写入工作区的中间/输入文件，把多个thread的raw_memory合并写入的中间文件，供consolidation agent参考
     * rollout_summaries/\<thread_id\>.md：阶段二同步阶段从数据库写入工作区的中间/输入文件，每个选中thread的rollout_summary独立写入的文件，供consolidation agent参考
 

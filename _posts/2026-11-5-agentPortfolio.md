@@ -3,7 +3,7 @@ layout: post
 title: AgentPortfolio：面向。。。。。。。。
 date: 2026-10-26 21:27:00
 description: 本文是作者开发的AgentPortfolio项目文档。
-tags: agent-harnessing ai-coding
+tags: agent-harness ai-coding
 categories: technology-stack
 citation: true
 giscus_comments: true

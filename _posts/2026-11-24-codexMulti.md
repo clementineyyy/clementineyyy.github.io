@@ -3,7 +3,7 @@ layout: post
 title: Codex多智能体协作、安全机制 (钩子&沙箱与护栏)深入解析
 date: 2026-11-24 16:24:00
 description: 本文结合Codex源码，详细分析了Codex系多智能体协作、安全机制 (钩子&沙箱与护栏)的方案设计、选择理由和实现细节。
-tags: agent-harnessing
+tags: agent-harness
 categories: technology-stack
 citation: true
 giscus_comments: true
