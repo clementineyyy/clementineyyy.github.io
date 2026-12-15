@@ -87,7 +87,7 @@ toc:
 
 ## 机制：工具搜索<mark>延迟加载</mark>ToolSearchTool
 文件：src/services/api/claude.ts，line 1154-1174
-参考文献：[Claude code的tool search tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool)
+参考文献：[Claude code的tool search tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool)， <mark>每个step都会重新计算发给LLM的工具列表</mark> (下一个step发送请求时，未发现的deferred工具会被加入filteredTools，随完整schema含defer_loading: true，发给LLM)
 
 1\. 每次turn的请求体里：
 Initially, Claude’s context contains only the tool search tool and any non-deferred tools.
@@ -96,7 +96,7 @@ Initially, Claude’s context contains only the tool search tool and any non-def
 
 ✅ ToolSearchTool：在，带完整schema，所以可以发现更多工具
 
-✅ 发现的deferred工具 (defer_loading: true)：都在，带完整schema，所以是延迟加载
+✅ 发现的deferred工具 (defer_loading: true)：都在，带完整schema，所以是延迟加载、在turn内的step之间动态追加的
 
 ❌ 未发现的deferred工具 (defer_loading: true)：不在请求体里，模型完全不可见
 

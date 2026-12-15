@@ -225,7 +225,8 @@ MCP工作流程：
 |  | Codex | Claude Code | Pi |
 |:---:|:---:|:---:|:---:|
 | 怎么暴露工具？ | 请求体tools字段存储模型直接可见的工具；若需要调用其他工具，则采用tool_search工具来搜索发现并保留工具定义在<u>input数组</u>中 | 请求体tools字段存储经规则过滤后模型可直接调用的工具；若需要调用其他工具，则采用延迟加载ToolSearchTool工具来搜索发现并将工具定义加入<u>请求体tools字段</u> | 根据一系列规则筛选工具，将其与system message累计的历史增量做差分增量声明，与历史system message总结出完整工具列表供LLM调用；LLM可工具搜索发现system message之外的工具并将其加入toolsAdded和<u>system message</u>中 |
-| 工具延迟加载可见性 | 延迟加载的工具被发现后不加入可见工具列表的，<u>每次都需要重新调用tool_search才能再次发现</u> | 延迟加载的工具被发现后，工具定义进入tools字段、无需再次工具搜索 | 延迟加载的工具被发现后，工具定义进入可见工具列表、无需再次工具搜索 |
+| 延迟加载工具的可见性&持久性 | 延迟加载的工具被发现后~~不加入可见工具列表~~，<u>每次都需要重新调用tool_search才能再次发现</u> | 延迟加载的工具被发现后，工具定义进入tools字段、无需再次工具搜索 | 延迟加载的工具被发现后，工具定义进入可见工具列表、无需再次工具搜索 |
+| 工具可见列表的更新 | 模型发送给API的tools字段<u>保持不变</u> | 每个step都会重新计算发给LLM的工具列表 | 可以在turn内部/step更新，如tool_search激活新工具 |
 | 决定是否调用工具、调用什么工具 | tool_choice参数+提示词+LLM自行判定 | tool_choice参数+提示词+LLM自行判定 | 提示词+LLM自行判定 |
 | 工具可见但拒绝执行的拦截机制 | Guardian策略审批和用户交互式审批 | hasPermissionsToUseTool：运行时权限检查 | 默认不实现beforeToolCall钩子接口，需要开发者自行实现；因此默认工具一旦可见，模型就能看到并生成调用 |
 | 工具并行执行调度 | 实际由读写锁来控制 | 工具分成并行分组和串行分组，由Python中的asyncio.gather或JavaScript中的Promise.all来控制并行 | 任务调度器scheduler+allSettled连接策略等待全部完成才汇总返回+每个tool_call一个独立任务、独立运行 |

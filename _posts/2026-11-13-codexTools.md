@@ -39,7 +39,7 @@ toc:
 <mark>一句话总结：请求体tools字段存储模型直接可见的工具，若需要调用其他工具，则采用tool_search工具来搜索发现</mark>
 
 ## 模型可见工具model_visible_specs
-文件：codex-rs/core/src/tools/spec_plan.rs，line 662-700
+文件：codex-rs/core/src/tools/spec_plan.rs，line 662-700，模型可见工具model_visible_specs在每个turn初始生成后不再变化 (~~这不代表本turn内只能调用初始列表里的工具~~：codex支持Deferred延迟暴露工具，这类工具不在初始model_visible_specs里，但如果注册表里有延迟工具且带搜索元数据，codex会把工具搜索工具Tool Search放入初始可见列表，LLM可以先调用工具搜索发现新工具，然后在同一个turn内的后续采样中调用这些新发现的工具)
 * 遍历注册表里的每一个工具，只保留Direct/DirectModelOnly模型可见级别的工具，跳过不直接可见的工具
 * 对每个保留的工具，根据代码模式等条件，可能增强它的规范 (比如加上代码模式专用的参数schema)
 * 把“托管工具”(hosted specs，如web search)也加进来，并把同名命名空间的工具合并

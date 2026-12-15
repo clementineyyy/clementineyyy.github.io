@@ -1,4 +1,5 @@
 {
     "markdown.validate.enabled": true,
-    "git.ignoreLimitWarning": true
+    "git.ignoreLimitWarning": true,
+    "markdown.math.enabled": true
 }
