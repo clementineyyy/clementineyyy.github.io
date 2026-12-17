@@ -30,7 +30,12 @@ ensure_bundle_deps() {
 
 build_and_purge() {
     echo "Building Jekyll site..."
-    bundle exec jekyll build --config "$CONFIG_FILE" --verbose --trace || echo "WARNING: Jekyll build had non-fatal errors"
+    local unpublished_flag=()
+    if [ "${JEKYLL_UNPUBLISHED:-false}" = "true" ]; then
+        unpublished_flag+=(--unpublished)
+        echo "Including unpublished posts for local preview"
+    fi
+    bundle exec jekyll build --config "$CONFIG_FILE" --verbose --trace "${unpublished_flag[@]}" || echo "WARNING: Jekyll build had non-fatal errors"
     echo "Purging unused CSS (matching GitHub Actions workflow)..."
     purgecss -c purgecss.config.js
     echo "Build + PurgeCSS complete"

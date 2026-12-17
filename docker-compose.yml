@@ -9,3 +9,4 @@ services:
       - .:/srv/jekyll
     environment:
       - JEKYLL_ENV=production
+      - JEKYLL_UNPUBLISHED=${JEKYLL_UNPUBLISHED:-false}

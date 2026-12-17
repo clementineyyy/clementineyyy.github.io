@@ -7,7 +7,7 @@ tags: methodology job-application
 categories: career-planning
 citation: true
 giscus_comments: true
-featured: true  # featured posts will be displayed on the homepage
+# featured: true  # featured posts will be displayed on the homepage
 toc: 
   sidebar: left
 published: false  # 永远不公开
@@ -219,6 +219,7 @@ HR面：问你遇到的挑战、职业规划、解决问题，正常交流即可
   * 或者像保研一样，重点不在于结果，而是在于做了哪些事来提升自己、做出号的结果？并从中提取出体现个人能力的关键词 (比如内核稳定、学习能力、自我驱动力)直接给到面试官。
 * 可以特别提到公司内部使用的工具或者项目使用的技术栈，作为加分项；还可以明确写自己的优势，比如说家里公司近，可以当天到岗/随时到岗，同时匹配公司招聘需求
 * 自我介绍内容要匹配简历上的项目和技术，不然面试官可能白白期待
+* 可以介绍自己最近学习的项目 (为了引导面试官、让面试官问这个比较熟悉的项目、不容易被问穿)
 * 体现自己的表达能力：把自己的学习过程、会的技术、优点、项目经历、工作经历讲清楚，最后强调自己最大的优势，引导面试官提问
 
 <div class="row mt-3">
