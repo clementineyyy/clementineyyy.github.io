@@ -111,6 +111,11 @@ Agent 的唤醒来源包括：​
 ### 成本方面
 计算、显示并优化缓存命中率：涉及到上下文和系统提示词的设计，具体见[Prompt cache可讲的点](https://www.cnblogs.com/informatics/articles/22755067)
 
+### 响应速度方面
+未实现，[github issue 44](https://github.com/clementineyyy/pi/issues/44)
+
+设计方案是[Henry 的响应速度优化策略](https://my.feishu.cn/wiki/PlCswDs2ciJm9jkJ4DScOWEtnWb)
+
 ## 架构特点-即插即用
 [github issue 13](https://github.com/clementineyyy/pi/issues/13)
 
