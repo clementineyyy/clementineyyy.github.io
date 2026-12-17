@@ -96,6 +96,8 @@ Agent 的唤醒来源包括：​
 ## 长任务处理
 在 Pi 里不是一个单一功能，而是多层机制叠加的结果；具体见[长任务处理可讲的点](https://www.cnblogs.com/informatics/articles/22755039#11-%E5%85%AD%E5%B1%82%E6%9C%BA%E5%88%B6%E6%80%BB%E8%A7%88)
 
+## 安全模式
+参考claude code博客实现的auto mode: classfier自动处理，避免打扰用户同时保证安全，具体见[github issue 41](https://github.com/clementineyyy/pi/issues/41)
 
 ## 有效指标
 ### 好用程度方面

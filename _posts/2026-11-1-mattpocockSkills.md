@@ -99,6 +99,10 @@ thumbnail: assets/img/mattpocockSkills/workflow.png   # 用于显示在文章列
 * 使用：
   * /to-tickets也可以在不使用/to-spec的情况下使用，计划包含在对话conversation中
 
+## /implement
+* /implement：由开发者自行一个一个地创建新会话session、分别实现ticket、一个会话对应一个ticket，开发者自己追踪ticket进度和状态
+* /implement-spec：让subagent来实现所有ticket，开发者不需要再读每个ticket的实现，只需要在最后审查集成的结果
+
 ## /triage
 * 作用：issue分流，推荐匹配的标签和状态
 * 使用：
