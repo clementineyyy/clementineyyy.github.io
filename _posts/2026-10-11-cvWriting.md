@@ -9,7 +9,7 @@ citation: true
 giscus_comments: true
 toc: 
   sidebar: left
-published: true  # 目前公开
+published: false  # 目前公开
 # thumbnail: assets/img/9.jpg   # 用于显示在文章列表中的缩略图
 ---
 
@@ -32,6 +32,7 @@ published: true  # 目前公开
 
 # 项目如何描述
 1. 项目详情中写/列的每一条实现技术要和项目的实际业务/需求/功能挂钩 (业务项目要[关注业务本身](https://www.bilibili.com/video/BV1qPpteWE7x/?spm_id_from=333.337.search-card.all.click&vd_source=4969daf431801d632f64c5d68e1819ff)、结合业务去考虑，~~而不是写用XX技术实现了XX功能/解决了XX问题、却没有说为什么造成了这个问题~~，一定要说用这个技术是为了什么、应用在项目的具体什么地方，&#x2705;可以说“为了解决XX问题所以引入XX解决”，最后量化解决前后的成效对比)，不然这个项目随便一换、技术都能套用；总而言之技术栈~~不是越多越好~~，而是要和项目内容/业务高度结合，是技术去服务业务，~~而不是为了使用这个技术而去使用~~
+2. 一定要写上成果：做了什么+成果，所有公司都是成果导向
 
 # 优化简历
 [酥神简历优化skill](https://103.14.76.98/sub/fsc/290c01698aa4ea64bbe239931a807dfd)

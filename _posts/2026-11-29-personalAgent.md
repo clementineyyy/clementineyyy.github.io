@@ -45,7 +45,7 @@ npm run start --workspace=pi-personal-agent
 ## 任务执行时仍可对话
 在资料研究、代码测试或文件处理期间继续提问、补充条件、调整优先级或取消任务，无须等上一项任务完成
 
-待解决，见[github issue 39](https://github.com/clementineyyy/pi/issues/39)；pi已有steering插队/follow-up排队追加消息设计，或者也可以使用dsh 主agent和subagent分开的设计，或者“和你持续保持沟通对话交流的 Agent 被我称为 Frontdesk Agent，简称为 Main Agent。临时被创建出来的、后台 Agent 被我称为 Executor Agent。Main Agent 可以通过文字或者实时语音与用户沟通，同时通过类似 spawn_subagent、 send_message 等工具创建、指挥 Executor Agent 工作”
+目前使用agent teams/coordinator-worker架构，见[github issue 39](https://github.com/clementineyyy/pi/issues/39)；pi已有steering插队/follow-up排队追加消息设计，或者也可以使用dsh 主agent和subagent分开的设计，或者“和你持续保持沟通对话交流的 Agent 被我称为 Frontdesk Agent，简称为 Main Agent。临时被创建出来的、后台 Agent 被我称为 Executor Agent。Main Agent 可以通过文字或者实时语音与用户沟通，同时通过类似 spawn_subagent、 send_message 等工具创建、指挥 Executor Agent 工作”
 
 ## 主动帮助&服务
 不仅要把事办完、还要持续关注和推动进展：围绕你关注的项目、日程和历史聊天记录，Agent 可以按约定跟踪软件更新、文档变化或待办进展，也可以在你允许的范围内主动发现相关变化。例如，你关注的开源项目发布新版本后，它会结合你的使用情况判断影响，再决定是否提醒。提醒的内容、时间和频率可以根据你的反馈调整，没有值得关注的变化时，也可以保持安静。
